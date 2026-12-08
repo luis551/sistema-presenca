@@ -589,6 +589,7 @@
         </div>
     <script src="moto-payment-rules.js"></script>
     <script src="vale-status.js"></script>
+    <script src="vale-parcelas.js"></script>
     <script src="script.js"></script>
 
    <script type="module">
@@ -606,9 +607,11 @@
             collection,
             connectFirestoreEmulator,
             deleteDoc,
+            deleteField,
             doc,
             getDoc,
             getDocFromServer,
+            getDocsFromServer,
             getFirestore,
             limit,
             onSnapshot,
@@ -616,7 +619,8 @@
             query,
             runTransaction,
             serverTimestamp,
-            setDoc
+            setDoc,
+            where
         } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
         import {
             connectFunctionsEmulator,
@@ -959,6 +963,24 @@
             }
             return dadosConfirmados.id === undefined ? { ...dadosConfirmados, id } : dadosConfirmados;
         };
+
+        // Parcela um vale pendente em 2 ou 3 vezes, tudo numa transação: o vale vira a parcela 1
+        // (mesmo id, que a Loja Nuvens guarda) e as outras parcelas nascem pendentes nos meses seguintes.
+        window.parcelarValeNuvem = async function(idDocumento, quantidade) {
+            exigirColecaoPronta('rh_pagamentos');
+            if (!window.ValeParcelas) throw new Error('Parcelamento de vale não inicializado.');
+            return executarEscrita(`parcelar-vale:${String(idDocumento)}`,
+                () => window.ValeParcelas.parcelarNoFirestore(sdkParcelas, dbFirestore, idDocumento, quantidade));
+        };
+
+        // Desfaz o parcelamento enquanto nenhuma parcela foi descontada: volta a ser um vale só.
+        window.juntarParcelasNuvem = async function(grupo) {
+            exigirColecaoPronta('rh_pagamentos');
+            if (!window.ValeParcelas) throw new Error('Parcelamento de vale não inicializado.');
+            return executarEscrita(`juntar-vale:${String(grupo)}`,
+                () => window.ValeParcelas.juntarNoFirestore(sdkParcelas, dbFirestore, grupo));
+        };
+        const sdkParcelas = { doc, collection, query, where, runTransaction, getDocsFromServer, deleteField };
 
         window.restaurarPagamentoNuvem = async function(idDocumento, dadosBackup) {
             exigirColecaoPronta('rh_pagamentos');

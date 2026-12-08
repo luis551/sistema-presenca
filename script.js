@@ -3062,7 +3062,7 @@ window.atualizarPainelPagamentos = function() {
                                     <button class="btn-delete-pag" onclick="window.removerPagamento(${pag.id})" title="Apagar Lançamento">🗑️</button>
                                 </div>
                             </div>
-                            <div class="pag-nome">${icone} ${pag.tipo} ${seloOrigem(pag)}</div>
+                            <div class="pag-nome">${icone} ${pag.tipo} ${seloOrigem(pag)} ${seloParcela(pag)}</div>
                             <div class="pag-footer">
                                 <span class="pag-valor" style="color: ${corValor};">${fmtMoeda(pag.valor)}</span>
                             </div>
@@ -3177,6 +3177,7 @@ window.renderizarCardsPagamento = function(lista) {
                 valorClass = 'pag-valor valor-vale'; 
                 icone = '⏳ VALE (AGUARDANDO DESCONTO)';
                 botoesExtras = `<button style="background:var(--success); color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; margin-bottom:10px;" onclick="toggleStatusValePagamento(${p.id})">💸 Descontar do Salário Agora</button>`;
+                botoesExtras += botoesParcelamento(p);
             } else {
                 cardClass = 'pagamento-card'; 
                 cardClass += ' pag-salario'; 
@@ -3200,7 +3201,7 @@ window.renderizarCardsPagamento = function(lista) {
 
         card.innerHTML = `
             <div class="pag-header"><span class="pag-date">📅 ${fmtData(p.data)}</span><div class="pag-nome">${p.nomeFunc}</div></div>
-            <div class="pag-desc" style="font-weight:bold; font-size:0.8em; color:var(--text-sub);">${icone} ${seloOrigem(p)}</div>
+            <div class="pag-desc" style="font-weight:bold; font-size:0.8em; color:var(--text-sub);">${icone} ${seloOrigem(p)} ${seloParcela(p)}</div>
             <div class="pag-desc">"${p.desc || 'Sem descrição'}"</div>
             ${botoesExtras}
             <div class="pag-footer">
@@ -3395,6 +3396,84 @@ document.addEventListener('click', function(e) {
 // ============================================================
 // === SISTEMA DE STATUS DO VALE (PENDENTE / DESCONTADO) ===
 // ============================================================
+// ============================================================
+// === PARCELAMENTO DO VALE (ATÉ 3X) ===
+// ============================================================
+// Cada parcela é um vale pendente próprio, no mês dele; "Descontar do Salário" vale para cada uma.
+function seloParcela(p) {
+    const rotulo = window.ValeParcelas ? window.ValeParcelas.rotuloParcela(p) : '';
+    return rotulo ? `<span class="selo-origem" title="Vale parcelado: ${fmtMoeda(p.valorTotal)} no total">🧩 ${rotulo}</span>` : '';
+}
+
+function botoesParcelamento(p) {
+    if (!window.ValeParcelas || p.tipo !== 'Vale' || normalizarStatusVale(p.status) !== 'PENDENTE') return '';
+    const estilo = 'background:var(--bg-soft); color:var(--text-main); border:1px solid var(--border-color); padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; margin-bottom:10px;';
+    if (!p.grupoParcelas) {
+        return `<button style="${estilo}" onclick="parcelarValePagamento(${p.id})">🧩 Parcelar (até ${window.ValeParcelas.MAX_PARCELAS}x)</button>`;
+    }
+    // "Juntar" só aparece na parcela 1 e enquanto nenhuma parcela foi descontada.
+    if (String(p.id) !== String(p.grupoParcelas)) return '';
+    const grupo = window.ValeParcelas.parcelasDoGrupo(window.db.pagamentos, p.grupoParcelas);
+    if (grupo.some(x => normalizarStatusVale(x.status) !== 'PENDENTE')) return '';
+    return `<button style="${estilo}" onclick="juntarParcelasPagamento('${escaparHtml(String(p.grupoParcelas))}')">↩️ Juntar parcelas</button>`;
+}
+
+window.parcelarValePagamento = async function(id) {
+    if(!checkPerm('fin')) return;
+    const p = window.db.pagamentos.find(x => String(x.id) === String(id));
+    if (!p) return;
+    if (typeof window.parcelarValeNuvem !== 'function') return alert('A conexão com a nuvem ainda não foi inicializada. Aguarde e tente novamente.');
+
+    const resposta = prompt(`Parcelar o vale de ${fmtMoeda(p.valor)} de ${p.nomeFunc} em quantas vezes? (2 ou 3)`, '2');
+    if (resposta === null) return;
+    const n = parseInt(resposta, 10);
+    const motivo = window.ValeParcelas.motivoNaoParcelar(p, n);
+    if (motivo) return alert(motivo);
+
+    const partes = window.ValeParcelas.dividirCentavos(Math.round(p.valor * 100), n)
+        .map((c, i) => `${i + 1}/${n}: ${fmtMoeda(c / 100)} em ${fmtData(window.ValeParcelas.somarMeses(p.data, i))}`);
+    if (!confirm(`Parcelar assim?\n\n${partes.join('\n')}\n\nCada parcela é descontada do salário separadamente.`)) return;
+
+    const operacao = iniciarOperacao(`parcelar-vale:${String(id)}`);
+    if (!operacao) return;
+    try {
+        const parcelas = await window.parcelarValeNuvem(p.id, n);
+        parcelas.forEach(item => upsertDbItem('pagamentos', item));
+        registrarLog('Financeiro', `Parcelou vale ${String(id)} de ${p.nomeFunc} (${fmtMoeda(p.valor)}) em ${n}x`);
+        window.atualizarPainelPagamentos();
+        window.atualizarDashboard();
+        alert(`Vale parcelado em ${n}x. As parcelas aparecem no mês de cada uma.`);
+    } catch (erro) {
+        console.error('Falha ao parcelar o vale:', erro);
+        alert(`❌ ERRO: o vale não foi parcelado. ${erro && erro.message ? erro.message : ''}`);
+    } finally {
+        finalizarOperacao(operacao, FIREBASE_AREAS.pagamentos);
+    }
+}
+
+window.juntarParcelasPagamento = async function(grupo) {
+    if(!checkPerm('fin')) return;
+    if (typeof window.juntarParcelasNuvem !== 'function') return alert('A conexão com a nuvem ainda não foi inicializada. Aguarde e tente novamente.');
+    const parcelas = window.ValeParcelas.parcelasDoGrupo(window.db.pagamentos, grupo);
+    if (!confirm(`Juntar as ${parcelas.length} parcelas de novo num vale só?`)) return;
+
+    const operacao = iniciarOperacao(`juntar-vale:${String(grupo)}`);
+    if (!operacao) return;
+    try {
+        const { juntado, apagados } = await window.juntarParcelasNuvem(grupo);
+        apagados.forEach(idParcela => removerDbItem('pagamentos', idParcela));
+        upsertDbItem('pagamentos', juntado);
+        registrarLog('Financeiro', `Juntou as parcelas do vale ${String(grupo)} de ${juntado.nomeFunc} (${fmtMoeda(juntado.valor)})`);
+        window.atualizarPainelPagamentos();
+        window.atualizarDashboard();
+    } catch (erro) {
+        console.error('Falha ao juntar parcelas:', erro);
+        alert(`❌ ERRO: as parcelas não foram juntadas. ${erro && erro.message ? erro.message : ''}`);
+    } finally {
+        finalizarOperacao(operacao, FIREBASE_AREAS.pagamentos);
+    }
+}
+
 window.toggleStatusValePagamento = async function(id) {
     if(!checkPerm('fin')) return;
 

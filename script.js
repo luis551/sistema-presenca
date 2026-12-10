@@ -695,12 +695,14 @@ window.aplicarSessaoAutenticada = function(usuario) {
         btnSeguranca.style.display = 'flex';
         btnGestaoUsuarios.style.display = 'flex';
         btnBoletos.style.display = 'flex';
+        document.getElementById('btnLucro').style.display = 'flex';
     } else {
         badge.innerHTML = `👤 ${escaparHtml(usuario.user).toUpperCase()}`;
         badge.style.color = 'white';
         btnSeguranca.style.display = 'none';
         btnGestaoUsuarios.style.display = 'none';
         btnBoletos.style.display = usuario.perms && usuario.perms.boletos ? 'flex' : 'none';
+        document.getElementById('btnLucro').style.display = 'none';
     }
     btnSair.style.display = 'flex';
 
@@ -714,6 +716,7 @@ window.aplicarSessaoDesconectada = function() {
     document.getElementById('user-badge').innerText = 'Visitante';
     document.getElementById('btnSeguranca').style.display = 'none';
     document.getElementById('btnGestaoUsuarios').style.display = 'none';
+    document.getElementById('btnLucro').style.display = 'none';
     document.getElementById('btnSair').style.display = 'none';
     document.getElementById('modalUsers').style.display = 'none';
     if (typeof window.renderizarTudo === 'function') window.renderizarTudo();
@@ -1167,7 +1170,9 @@ window.lancarDespesa = async function() {
         beneficiario: tipo,
         valor: valor,
         data: data,
-        obs: obs
+        obs: obs,
+        // Loja da despesa, para o Lucro do mês. Em branco fica "Sem loja".
+        empresa: document.getElementById('empresaDespesa').value
     };
 
     try {
@@ -1734,6 +1739,7 @@ window.atualizarSecaoEspecifica = function(id) {
     
     // --- LINHA NOVA PARA OS BOLETOS ---
     if(id === 'boletos') window.renderizarBoletos();
+    if(id === 'lucro' && window.renderizarLucro) window.renderizarLucro();
 
     if(id === 'motoboys') {
         window.renderizarMotoboys();
@@ -1901,6 +1907,8 @@ window.lancarBoleto = async function() {
         valor: valor,
         vencimento: data,
         codigo: codigo,
+        // Loja da conta, para o Lucro do mês. Em branco fica "Sem loja".
+        empresa: document.getElementById('bolEmpresa').value,
         status: 'PENDENTE',
         dataPagamento: null
     };

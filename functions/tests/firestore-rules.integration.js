@@ -179,10 +179,25 @@ async function run() {
     await expectDenied(updateDoc(doc(admin.firestore, "rh_users", profiles.finance.uid), {isAdmin: true}), "admin altera perfil direto do navegador");
     await expectDenied(setDoc(doc(admin.firestore, "colecao_desconhecida", "x"), {x: true}), "admin grava coleção desconhecida");
 
+    // Lucro e Caixa: faturamento das lojas e configuração (metas) são só do administrador.
+    const fat = {loja: "Ventura", data: "2026-12-03", valor: 1234.5, origem: "manual"};
+    await expectAllowed(setDoc(doc(admin.firestore, "rh_faturamento", "ventura_2026-12-03"), fat), "admin lança faturamento");
+    await expectAllowed(setDoc(doc(admin.firestore, "rh_faturamento", "ventura_2026-12-03"), {...fat, valor: 900, origem: "importado"}), "admin reimporta o mesmo dia");
+    await expectAllowed(getDocs(collection(admin.firestore, "rh_faturamento")), "admin lista faturamento");
+    await expectDenied(setDoc(doc(admin.firestore, "rh_faturamento", "x1"), {...fat, origem: "inventado"}), "faturamento com origem inválida");
+    await expectDenied(setDoc(doc(admin.firestore, "rh_faturamento", "x2"), {...fat, valor: "muito"}), "faturamento com valor que não é número");
+    await expectDenied(setDoc(doc(admin.firestore, "rh_faturamento", "x3"), {...fat, data: "03/12/2026"}), "faturamento com data fora do formato");
+    await expectDenied(setDoc(doc(finance.firestore, "rh_faturamento", "x4"), fat), "financeiro lança faturamento");
+    await expectDenied(getDoc(doc(finance.firestore, "rh_faturamento", "ventura_2026-12-03")), "financeiro lê faturamento");
+    await expectAllowed(setDoc(doc(admin.firestore, "rh_config", "painel"), {metas: {Nuvens: 3000}}, {merge: true}), "admin grava metas");
+    await expectDenied(getDoc(doc(finance.firestore, "rh_config", "painel")), "financeiro lê metas");
+    await expectDenied(setDoc(doc(presence.firestore, "rh_config", "painel"), {metas: {Nuvens: 1}}), "presença grava metas");
+    await expectAllowed(deleteDoc(doc(admin.firestore, "rh_faturamento", "ventura_2026-12-03")), "admin apaga faturamento");
+
     const storedAudit = await adminDb.collection("rh_audit").doc(auditRef.id).get();
     assert.equal(storedAudit.data().uid, profiles.presence.uid, "UID persistido deve ser o UID autenticado");
     assert.ok(storedAudit.data().createdAt, "timestamp do servidor deve existir");
-    console.log("27 testes de regras passaram para o banco nomeado 'sera'.");
+    console.log("40 testes de regras passaram para o banco nomeado 'sera'.");
   } finally {
     await Promise.all(clients.map(({app}) => deleteApp(app)));
   }

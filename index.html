@@ -124,6 +124,7 @@
 <button class="menu-btn" id="btnMenuBoletos" onclick="showSection('boletos', this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Contas & Boletos</button>
 
         <button class="menu-btn" onclick="showSection('previsao', this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 4 8-8"/><path d="M14 8h6v6"/></svg>Previsão</button>
+        <button class="menu-btn" id="btnLucro" onclick="showSection('lucro', this)" style="display:none;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Lucro e Caixa</button>
 
         <div class="menu-category">Sistema</div>
         <button class="menu-btn" id="btnSeguranca" onclick="showSection('seguranca', this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Segurança (Audit)</button>
@@ -225,6 +226,7 @@
         <option value="Bar de colegio">Bar de colegio</option>
         <option value="Escritorio">Escritorio</option>
         <option value="Contento">Contento</option> 
+        <option value="Nuvens">Nuvens</option>
     </select></div>
                     <div class="form-group"><label>Regime de Contratação *</label><select id="fTipoPrincipal" onchange="toggleTipoPagamento()"><option value="Mensalista">📅 Mensalista (Fixo)</option><option value="Diaria">☀️ Diarista / Motoboy</option></select></div>
                     <div class="form-group" id="divFrequencia"><label>Frequência de Pagamento *</label><select id="fFrequencia"><option value="Mensal">1x por Mês (Mensal)</option><option value="Quinzenal">2x por Mês (Quinzenal)</option><option value="Semanal">4x por Mês (Semanal)</option></select></div>
@@ -285,6 +287,7 @@
         <option value="Bar de colegio">Bar de colegio</option>
         <option value="Escritorio">Escritorio</option>
         <option value="Contento">Contento</option>
+        <option value="Nuvens">Nuvens</option>
     </select></div>
             <button class="action-btn" style="height: 42px;" onclick="carregarListaPresenca()">Carregar Lista</button>
         </div>
@@ -360,6 +363,10 @@
                 <label>Obs (Opcional)</label>
                 <input type="text" id="obsDespesa">
             </div>
+            <div class="form-group" style="margin-top:10px;">
+                <label>Loja (para o Lucro do mês)</label>
+                <select id="empresaDespesa"><option value="">Sem loja</option><option value="Nuvens">Nuvens</option><option value="Bar Araújo">Bar Araújo</option><option value="Ventura">Ventura</option><option value="Armazem do Bras">Armazem do Bras</option><option value="Bar de colegio">Bar de colegio</option><option value="Escritorio">Escritorio</option><option value="Contento">Contento</option></select>
+            </div>
             <button class="action-btn" style="width:100%; margin-top:15px; background:var(--orange);" onclick="lancarDespesa()">Lançar Despesa</button>
         </div>
     </div> 
@@ -404,6 +411,10 @@
             <div class="form-group">
                 <label>Código de Barras (Opcional)</label>
                 <input type="text" id="bolCodigo">
+            </div>
+            <div class="form-group">
+                <label>Loja (para o Lucro do mês)</label>
+                <select id="bolEmpresa"><option value="">Sem loja</option><option value="Nuvens">Nuvens</option><option value="Bar Araújo">Bar Araújo</option><option value="Ventura">Ventura</option><option value="Armazem do Bras">Armazem do Bras</option><option value="Bar de colegio">Bar de colegio</option><option value="Escritorio">Escritorio</option><option value="Contento">Contento</option></select>
             </div>
         </div>
         <button class="action-btn" onclick="lancarBoleto()" style="width:100%; margin-top:15px;" data-cor="escuro">Registrar Conta</button>
@@ -513,6 +524,7 @@
             <option value="Bar de colegio">Bar de colegio</option>
             <option value="Escritorio">Escritorio</option>
             <option value="Contento">Contento</option> 
+            <option value="Nuvens">Nuvens</option>
         </select>
     </div>
 
@@ -560,6 +572,11 @@
 
     </div>
 </div>
+        <div id="lucro" class="section">
+            <h1>Lucro e Caixa 📊</h1>
+            <div id="lucroConteudo"><p class="lucro-nota">Carregando…</p></div>
+        </div>
+
         <div id="seguranca" class="section">
             <h1>🛡️ Log de Auditoria</h1>
             <div class="card card-info">
@@ -590,7 +607,10 @@
     <script src="moto-payment-rules.js"></script>
     <script src="vale-status.js"></script>
     <script src="vale-parcelas.js"></script>
+    <script src="lucro-mes.js"></script>
+    <script src="importar-vendas.js"></script>
     <script src="script.js"></script>
+    <script src="lucro-painel.js"></script>
 
    <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
@@ -981,6 +1001,42 @@
                 () => window.ValeParcelas.juntarNoFirestore(sdkParcelas, dbFirestore, grupo));
         };
         const sdkParcelas = { doc, collection, query, where, runTransaction, getDocsFromServer, deleteField };
+
+        // ---------- Lucro e Caixa (só administrador) ----------
+        // Vendas, custo da mercadoria e taxas da Nuvens vêm do servidor da loja, com o login deste painel.
+        const NUVENS_API = usarEmuladores ? 'http://127.0.0.1:3100' : 'https://nuvens-loja.vercel.app';
+        window.lucroNuvem = {
+            async resultadoNuvens(mes) {
+                if (!auth.currentUser) throw new Error('Entre no painel para ver o lucro.');
+                const token = await auth.currentUser.getIdToken();
+                const resposta = await fetch(`${NUVENS_API}/api/rh/resultado?mes=${encodeURIComponent(mes)}`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+                const dados = await resposta.json().catch(() => ({}));
+                if (!resposta.ok) throw new Error(dados.error || 'A Nuvens não respondeu.');
+                return dados;
+            },
+            // Faturamento lançado à mão ou importado: um documento por loja e dia.
+            async listarFaturamento(de, ate) {
+                const consulta = query(collection(dbFirestore, 'rh_faturamento'), where('data', '>=', de), where('data', '<=', ate));
+                return (await getDocsFromServer(consulta)).docs.map(d => ({ ...d.data(), _id: d.id }));
+            },
+            async salvarFaturamento(lista) {
+                for (let i = 0; i < lista.length; i += 20) {
+                    await Promise.all(lista.slice(i, i + 20).map(item => {
+                        const { _id, ...dados } = item;
+                        return setDoc(doc(dbFirestore, 'rh_faturamento', _id), { ...dados, atualizadoEm: serverTimestamp(), atualizadoPor: auth.currentUser.uid });
+                    }));
+                }
+            },
+            apagarFaturamento: (id) => deleteDoc(doc(dbFirestore, 'rh_faturamento', String(id))),
+            // Metas por loja, saldo inicial do caixa e colunas de importação de cada loja.
+            async lerConfig() {
+                const snap = await getDocFromServer(doc(dbFirestore, 'rh_config', 'painel'));
+                return snap.exists() ? snap.data() : {};
+            },
+            salvarConfig: (parcial) => setDoc(doc(dbFirestore, 'rh_config', 'painel'), parcial, { merge: true }),
+        };
 
         window.restaurarPagamentoNuvem = async function(idDocumento, dadosBackup) {
             exigirColecaoPronta('rh_pagamentos');

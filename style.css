@@ -847,3 +847,40 @@ button.btn-excel { background-color: var(--success); }
 .btn-pay-card { background: var(--success); }
 /* Selo de vale lançado por outro sistema (ex.: Loja Nuvens) */
 .selo-origem { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-text); font-size: 0.72rem; font-weight: 700; font-style: normal; letter-spacing: 0.02em; vertical-align: middle; white-space: nowrap; }
+
+/* ---------- Lucro e Caixa ---------- */
+.lucro-abas { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 2px solid var(--border-color); }
+.lucro-aba { background: none; border: none; padding: 10px 16px; font-size: 0.95rem; font-weight: 600; color: var(--text-sub); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.lucro-aba.ativa { color: var(--text-main); border-bottom-color: var(--accent); }
+.lucro-filtros { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+.lucro-filtros label, .lucro-metas label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--text-sub); }
+.lucro-filtros input, .lucro-filtros select { min-width: 150px; }
+.lucro-filtros .action-btn { height: 42px; }
+.lucro-card { overflow-x: auto; }
+.lucro-tabela td.num, .lucro-tabela th.num { text-align: right; white-space: nowrap; }
+.lucro-tabela tr.lucro-sub td { font-weight: 700; background: rgba(127, 127, 127, 0.08); }
+.lucro-tabela tr.lucro-final td { font-weight: 800; font-size: 1.05rem; border-top: 2px solid var(--text-main); }
+.lucro-tabela tr.lucro-final.negativo td.num:nth-child(2) { color: #d64545; }
+.lucro-tabela tr.lucro-clicavel { cursor: pointer; }
+.lucro-tabela tr.lucro-clicavel:hover td { background: rgba(127, 127, 127, 0.08); }
+.lucro-tabela tr.lucro-linha-negativa td { background: rgba(214, 69, 69, 0.08); }
+.lucro-nota { font-size: 0.8rem; color: var(--text-sub); font-weight: 400; }
+p.lucro-nota { margin: 10px 0 0; line-height: 1.5; }
+.lucro-bom { color: #1f9d55; }
+.lucro-ruim { color: #d64545; }
+.lucro-tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; vertical-align: middle; }
+.lucro-tag-ok { background: rgba(31, 157, 85, 0.15); color: #1f9d55; }
+.lucro-tag-imp { background: rgba(47, 111, 219, 0.15); color: #2f6fdb; }
+.lucro-tag-man { background: rgba(214, 140, 20, 0.18); color: #b7770d; }
+.lucro-aviso, .lucro-ok { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; line-height: 1.5; }
+.lucro-aviso { background: rgba(214, 69, 69, 0.12); color: #d64545; border: 1px solid rgba(214, 69, 69, 0.35); }
+.lucro-ok { background: rgba(31, 157, 85, 0.12); color: #1f9d55; border: 1px solid rgba(31, 157, 85, 0.35); }
+.lucro-meta { background: var(--bg-card); color: var(--text-main); border-radius: 8px; padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+.lucro-meta-topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.lucro-barra { height: 12px; border-radius: 6px; background: rgba(127, 127, 127, 0.2); overflow: hidden; }
+.lucro-barra-cheia { height: 100%; border-radius: 6px; background: #2f6fdb; }
+.lucro-barra-cheia.ok { background: #1f9d55; }
+.lucro-metas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+details.lucro-card summary { cursor: pointer; font-weight: 700; }
+.lucro-aviso-amarelo { background: rgba(214, 140, 20, 0.14); color: #b7770d; border-color: rgba(214, 140, 20, 0.4); }
+.lucro-card h4 { margin: 16px 0 6px; }

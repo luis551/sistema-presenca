@@ -17,7 +17,8 @@
     "migrate:finalize": "node scripts/migrate-legacy-users.js --finalize --confirm-remove-passwords",
     "test:parcelas": "npx -y firebase-tools --config ../firebase.json emulators:exec --project demo-painelrh --only auth,firestore \"node tests/vale-parcelas.integration.js\"",
     "test:parcelas-logica": "node --test tests/vale-parcelas.logic.test.js",
-    "test:lucro": "node --test tests/lucro-mes.logic.test.js"
+    "test:lucro": "node --test tests/lucro-mes.logic.test.js",
+    "test:duas-lojas": "node --test tests/duas-lojas.logic.test.js"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",

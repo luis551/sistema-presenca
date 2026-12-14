@@ -228,6 +228,7 @@
         <option value="Contento">Contento</option> 
         <option value="Nuvens">Nuvens</option>
     </select></div>
+                    <div class="form-group" style="grid-column: span 2;"><label>Também vende em <small style="font-weight:normal; text-transform:none;">(o salário continua na empresa acima)</small></label><div id="fLojasVenda" class="marcas-loja"></div></div>
                     <div class="form-group"><label>Regime de Contratação *</label><select id="fTipoPrincipal" onchange="toggleTipoPagamento()"><option value="Mensalista">📅 Mensalista (Fixo)</option><option value="Diaria">☀️ Diarista / Motoboy</option></select></div>
                     <div class="form-group" id="divFrequencia"><label>Frequência de Pagamento *</label><select id="fFrequencia"><option value="Mensal">1x por Mês (Mensal)</option><option value="Quinzenal">2x por Mês (Quinzenal)</option><option value="Semanal">4x por Mês (Semanal)</option></select></div>
                     <div class="form-group"><label>Cargo / Função *</label><input type="text" id="fCargo" placeholder="Ex: Vendedor"></div>
@@ -242,6 +243,7 @@
                     <div class="form-group"><label>Endereço</label><input type="text" id="fEnd"></div>
                 </div>
                 <div class="form-buttons"><button class="action-btn btn-add-func" id="btnSalvarFunc" onclick="processarFormularioFuncionario()">+ Cadastrar Funcionário</button><button class="action-btn btn-cancel-edit" id="btnCancelarEdit" onclick="cancelarEdicao()">Cancelar</button></div>
+                <button class="btn-small" id="btnJuntarCadastros" style="display:none; margin-top:10px;" onclick="abrirJuntarCadastros()">🔗 Juntar cadastros duplicados</button>
             </div>
               <div style="margin: 20px 0;">
                 <input type="text" id="buscaFuncionario" placeholder="🔍 Digite o nome para buscar..." onkeyup="window.atualizarInterface()" style="padding: 12px; width: 100%; box-sizing: border-box; font-size: 1rem; border: 2px solid var(--border-color); border-radius: 6px;">
@@ -316,15 +318,26 @@
                 <label>Vendedor</label>
                 <select id="selVendedorExtra"><option value="">Selecione...</option></select>
             </div>
+            <div class="form-group" id="divLojaVendaComissao" style="margin-top:10px; display:none;">
+                <label>Loja da venda</label>
+                <select id="lojaVendaComissao"></select>
+            </div>
+            <div class="form-group" id="divTipoLancComissao" style="margin-top:10px; display:none;">
+                <label>O que lançar</label>
+                <select id="tipoLancComissao" onchange="atualizarLojaVendaComissao()">
+                    <option value="Vendas">Comissão de vendas</option>
+                    <option value="Diaria">Diária recebida na outra loja</option>
+                </select>
+            </div>
             <div class="form-group" style="margin-top:10px;">
                 <label>Data</label>
                 <input type="date" id="dataComissao">
             </div>
             <div class="form-group" style="margin-top:10px;">
-                <label>Valor Total das Vendas (R$)</label>
+                <label id="lblValorVendas">Valor Total das Vendas (R$)</label>
                 <input type="number" id="valorVendasInput" placeholder="Ex: 1000.00" oninput="atualizarPreviewComissao()">
             </div>
-            <div class="form-group" style="margin-top:10px;">
+            <div class="form-group" id="divPercentualComissao" style="margin-top:10px;">
                 <label>Percentual da Comissão</label>
                 <select id="percentualComissao" onchange="atualizarPreviewComissao()">
                     <option value="0.05">5%</option>
@@ -485,7 +498,16 @@
             </div>
 
             <div class="form-group"><label>Data</label><input type="date" id="dataPagamento" onchange="atualizarPainelPagamentos()"></div>
-            <div class="form-group"><label>Valor (R$)</label><input type="number" id="valorPagamento" placeholder="0.00"></div>
+            <div class="form-group"><label>Valor (R$)</label><input type="number" id="valorPagamento" placeholder="0.00" oninput="atualizarResumoParcelasVale()"></div>
+            <div class="form-group" id="divParcelasVale" style="display:none;">
+                <label>Descontar em</label>
+                <select id="parcelasVale" onchange="atualizarResumoParcelasVale()">
+                    <option value="1">1x (de uma vez)</option>
+                    <option value="2">2x</option>
+                    <option value="3">3x</option>
+                </select>
+                <small id="resumoParcelasVale" style="color:var(--text-sub);"></small>
+            </div>
             <div class="form-group" style="grid-column: span 2;"><label>Descrição</label><input type="text" id="descPagamento"></div>
         </div>
 
@@ -607,9 +629,11 @@
     <script src="moto-payment-rules.js"></script>
     <script src="vale-status.js"></script>
     <script src="vale-parcelas.js"></script>
+    <script src="duas-lojas.js"></script>
     <script src="lucro-mes.js"></script>
     <script src="importar-vendas.js"></script>
     <script src="script.js"></script>
+    <script src="duas-lojas-tela.js"></script>
     <script src="lucro-painel.js"></script>
 
    <script type="module">
@@ -640,7 +664,8 @@
             runTransaction,
             serverTimestamp,
             setDoc,
-            where
+            where,
+            writeBatch
         } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
         import {
             connectFunctionsEmulator,
@@ -991,6 +1016,28 @@
             if (!window.ValeParcelas) throw new Error('Parcelamento de vale não inicializado.');
             return executarEscrita(`parcelar-vale:${String(idDocumento)}`,
                 () => window.ValeParcelas.parcelarNoFirestore(sdkParcelas, dbFirestore, idDocumento, quantidade));
+        };
+
+        // Grava vários documentos de uma vez (juntar cadastros). Cada lote de até 400 é tudo-ou-nada;
+        // quem chama manda os cadastros por último, para eles só mudarem depois do resto.
+        window.gravarLoteNuvem = async function(operacoes) {
+            const permitidas = new Set(['rh_funcionarios', 'rh_pagamentos', 'rh_extras', 'rh_entregas']);
+            for (const op of operacoes) {
+                if (!permitidas.has(op.colecao)) throw new Error(`Coleção ${op.colecao} não pode ser gravada em lote.`);
+                exigirColecaoPronta(op.colecao);
+            }
+            return executarEscrita('gravar-lote', async () => {
+                for (let i = 0; i < operacoes.length; i += 400) {
+                    const lote = writeBatch(dbFirestore);
+                    for (const op of operacoes.slice(i, i + 400)) {
+                        const referencia = doc(dbFirestore, op.colecao, String(op.id));
+                        if (op.novo) lote.set(referencia, op.dados);
+                        else lote.update(referencia, op.dados);
+                    }
+                    await lote.commit();
+                }
+                return true;
+            });
         };
 
         // Desfaz o parcelamento enquanto nenhuma parcela foi descontada: volta a ser um vale só.

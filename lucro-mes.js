@@ -104,7 +104,8 @@
             if (!noMes(e.data, mes)) continue;
             if (e.tipo === 'Comissao') {
                 const f = acharFuncionario(funcionarios, e.idFunc, e.beneficiario);
-                da(lojaDe(f?.empresa)).comissoes += num(e.valor);
+                // A comissão é custo da loja onde a venda foi feita; as antigas, sem a marca, ficam na loja de origem.
+                da(lojaDe(texto(e.lojaVenda) || f?.empresa)).comissoes += num(e.valor);
             } else if (e.tipo === 'Despesa') {
                 const l = da(lojaDe(e.empresa));
                 const categoria = texto(e.beneficiario) || 'Outros';
@@ -347,7 +348,7 @@
         return {
             funcionarios: funcionarios.filter(daLoja),
             presencas,
-            extras: extras.filter((e) => (e.tipo === 'Comissao' ? daLoja(acharFuncionario(funcionarios, e.idFunc, e.beneficiario)) : vale(lojaDe(e.empresa)))),
+            extras: extras.filter((e) => (e.tipo === 'Comissao' ? vale(lojaDe(texto(e.lojaVenda) || acharFuncionario(funcionarios, e.idFunc, e.beneficiario)?.empresa)) : vale(lojaDe(e.empresa)))),
             entregas: entregas.filter((m) => daLoja(acharFuncionario(funcionarios, m.idFunc, m.nomeFunc))),
             boletos: boletos.filter((b) => vale(lojaDe(b.empresa))),
         };

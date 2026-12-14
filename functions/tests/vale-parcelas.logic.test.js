@@ -71,3 +71,29 @@ test("rótulo da parcela", () => {
   assert.equal(P.rotuloParcela({ grupoParcelas: "1", parcela: 2, parcelas: 3 }), "Parcela 2/3");
   assert.equal(P.rotuloParcela(vale()), "");
 });
+
+test("escolha de 1x, 2x ou 3x: mostra o desconto de cada mês e a opção atual", () => {
+  const v = vale({ valor: 200, data: "2026-12-14" });
+  const o = P.opcoesDeParcelas(v, [v]);
+  assert.equal(o.atual, 1);
+  assert.deepEqual(o.opcoes.map((x) => x.n), [1, 2, 3]);
+  assert.deepEqual(o.opcoes[0].plano, [{ parcela: 1, parcelas: 1, valor: 200, data: "2026-12-14" }]);
+  assert.deepEqual(o.opcoes[1].plano.map((x) => [x.valor, x.data]), [[100, "2026-12-14"], [100, "2027-01-14"]]);
+  assert.deepEqual(o.opcoes[2].plano.map((x) => [x.valor, x.data]), [[66.67, "2026-12-14"], [66.67, "2027-01-14"], [66.66, "2027-02-14"]]);
+
+  // Já em 3x: o total e as opções continuam os do vale inteiro, a partir da parcela 1.
+  const { patchOriginal, novas } = P.montarParcelas(v, 3, [11, 12]);
+  const grupo = [{ ...v, ...patchOriginal }, ...novas];
+  const o3 = P.opcoesDeParcelas(grupo[0], grupo);
+  assert.equal(o3.atual, 3);
+  assert.equal(o3.total, 200);
+  assert.equal(o3.idOriginal, String(v.id));
+  assert.deepEqual(o3.opcoes[1].plano.map((x) => x.valor), [100, 100]);
+
+  // Com uma parcela já descontada, não muda mais.
+  const comDesconto = grupo.map((x, i) => (i === 1 ? { ...x, status: "DESCONTADO" } : x));
+  assert.match(P.opcoesDeParcelas(comDesconto[0], comDesconto).bloqueio, /já foi descontada/);
+  // Vale de 2 centavos não divide em 3.
+  const pequeno = vale({ valor: 0.02 });
+  assert.equal(P.opcoesDeParcelas(pequeno, [pequeno]).opcoes[2].bloqueio, "Valor pequeno demais.");
+});

@@ -1,4 +1,4 @@
-// Parcelamento de vale (até 3x). Regras puras, sem Firebase: o index.html grava e os testes conferem.
+// Parcelamento de vale (1x, 2x ou 3x). Regras puras, sem Firebase: o index.html grava e os testes conferem.
 // Cada parcela é um lançamento "Vale" normal em rh_pagamentos, com status próprio, e o botão
 // "Descontar do Salário" continua valendo para cada uma. A parcela 1 fica com o id do vale original
 // (a Loja Nuvens guarda esse id); as outras ganham ids novos. Todas levam:
@@ -28,6 +28,27 @@
         const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
         alvo.setUTCDate(Math.min(d, ultimo));
         return alvo.toISOString().slice(0, 10);
+    }
+
+    // Como o vale fica em n vezes (1 = desconto único): valor e mês de cada parcela, em reais.
+    function planoParcelas(valor, data, n) {
+        return dividirCentavos(paraCentavos(valor), n).map((centavos, i) => ({ parcela: i + 1, parcelas: n, valor: paraReais(centavos), data: somarMeses(data, i) }));
+    }
+
+    // O que dá para escolher para um vale (ou para o grupo de parcelas dele): 1x, 2x e 3x.
+    // Devolve { atual, total, data, opcoes: [{ n, plano, bloqueio }] } ou { bloqueio } quando não dá para mexer.
+    function opcoesDeParcelas(vale, pagamentos) {
+        if (!vale || vale.tipo !== 'Vale') return { bloqueio: 'Só vale pode ser parcelado.' };
+        const grupo = vale.grupoParcelas ? parcelasDoGrupo(pagamentos, vale.grupoParcelas) : [vale];
+        if (grupo.some(p => p.status !== 'PENDENTE')) return { bloqueio: 'Uma parcela deste vale já foi descontada do salário. Não dá para mudar o número de parcelas.' };
+        const primeira = vale.grupoParcelas ? grupo.find(p => String(p.id) === String(vale.grupoParcelas)) : vale;
+        if (!primeira) return { bloqueio: 'A parcela 1 não existe mais. Ajuste as parcelas uma a uma.' };
+        const total = grupo.reduce((s, p) => s + paraCentavos(p.valor), 0);
+        const opcoes = [];
+        for (let n = 1; n <= MAX_PARCELAS; n++) {
+            opcoes.push({ n, plano: planoParcelas(paraReais(total), primeira.data, n), bloqueio: total < n ? 'Valor pequeno demais.' : null });
+        }
+        return { atual: grupo.length, total: paraReais(total), data: primeira.data, idOriginal: String(primeira.id), opcoes };
     }
 
     function semMarcaParcela(desc) {
@@ -152,7 +173,7 @@
 
     return Object.freeze({
         parcelarNoFirestore, juntarNoFirestore,
-        MAX_PARCELAS, dividirCentavos, somarMeses, motivoNaoParcelar, montarParcelas,
+        MAX_PARCELAS, dividirCentavos, somarMeses, planoParcelas, opcoesDeParcelas, motivoNaoParcelar, montarParcelas,
         parcelasDoGrupo, montarJuncao, rotuloParcela,
     });
 });

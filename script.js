@@ -696,6 +696,7 @@ window.aplicarSessaoAutenticada = function(usuario) {
         btnGestaoUsuarios.style.display = 'flex';
         btnBoletos.style.display = 'flex';
         document.getElementById('btnLucro').style.display = 'flex';
+        if (document.getElementById('btnJuntarCadastros')) document.getElementById('btnJuntarCadastros').style.display = 'inline-block';
     } else {
         badge.innerHTML = `👤 ${escaparHtml(usuario.user).toUpperCase()}`;
         badge.style.color = 'white';
@@ -703,6 +704,7 @@ window.aplicarSessaoAutenticada = function(usuario) {
         btnGestaoUsuarios.style.display = 'none';
         btnBoletos.style.display = usuario.perms && usuario.perms.boletos ? 'flex' : 'none';
         document.getElementById('btnLucro').style.display = 'none';
+        if (document.getElementById('btnJuntarCadastros')) document.getElementById('btnJuntarCadastros').style.display = 'none';
     }
     btnSair.style.display = 'flex';
 
@@ -717,6 +719,7 @@ window.aplicarSessaoDesconectada = function() {
     document.getElementById('btnSeguranca').style.display = 'none';
     document.getElementById('btnGestaoUsuarios').style.display = 'none';
     document.getElementById('btnLucro').style.display = 'none';
+    if (document.getElementById('btnJuntarCadastros')) document.getElementById('btnJuntarCadastros').style.display = 'none';
     document.getElementById('btnSair').style.display = 'none';
     document.getElementById('modalUsers').style.display = 'none';
     if (typeof window.renderizarTudo === 'function') window.renderizarTudo();
@@ -856,6 +859,8 @@ window.processarFormularioFuncionario = async function() {
     const entrada = document.getElementById('fEntrada').value;
     const statusFuncionario = document.getElementById('fStatusFuncionario').value || STATUS_FUNCIONARIO_ATIVO;
     const end = document.getElementById('fEnd').value;
+    // Outras lojas onde a pessoa também vende (o salário continua na empresa de origem).
+    const lojasVenda = window.lerLojasVendaDoFormulario ? window.lerLojasVendaDoFormulario(empresa) : [];
 
     if (!nome || !cargo || !empresa || isNaN(salario)) return alert("Preencha os campos obrigatórios!");
     if (tipoFinal !== 'Diaria' && isNaN(passagem)) return alert("Preencha o valor da passagem!");
@@ -879,8 +884,12 @@ window.processarFormularioFuncionario = async function() {
                 nasc,
                 entrada,
                 statusFuncionario,
-                end
+                end,
+                lojasVenda
             };
+            // Marcas de cadastro juntado não se perdem ao editar.
+            const anterior = window.db.funcionarios[index];
+            ['juntadoEm', 'juntadoNome', 'juntadoData'].forEach(campo => { if (anterior[campo]) funcAtualizado[campo] = anterior[campo]; });
 
             try {
                 await salvarRegistro(FIREBASE_AREAS.funcionarios, funcAtualizado.id, funcAtualizado);
@@ -909,7 +918,8 @@ window.processarFormularioFuncionario = async function() {
             nasc,
             entrada,
             statusFuncionario,
-            end
+            end,
+            lojasVenda
         };
 
         try {
@@ -922,8 +932,9 @@ window.processarFormularioFuncionario = async function() {
             alert("❌ ERRO: o funcionário não foi salvo na nuvem.");
             return;
         }
-        document.querySelectorAll('#funcionarios input').forEach(input => input.value = '');
+        document.querySelectorAll('#funcionarios input:not([type=checkbox])').forEach(input => input.value = '');
         document.getElementById('fStatusFuncionario').value = STATUS_FUNCIONARIO_ATIVO;
+        if (window.preencherLojasVenda) window.preencherLojasVenda(null);
     }
 }
 window.prepararEdicao = function(id) {
@@ -945,6 +956,7 @@ window.prepararEdicao = function(id) {
     document.getElementById('fEntrada').value = func.entrada || '';
     document.getElementById('fStatusFuncionario').value = obterStatusFuncionario(func);
     document.getElementById('fEnd').value = func.end || '';
+    if (window.preencherLojasVenda) window.preencherLojasVenda(func);
     editingId = id;
     document.getElementById('tituloFormFunc').innerText = "✏️ Editando Funcionário";
     document.getElementById('tituloFormFunc').style.color = "var(--blue)";
@@ -954,7 +966,8 @@ window.prepararEdicao = function(id) {
 }
 window.cancelarEdicao = function() {
     editingId = null;
-    document.querySelectorAll('#funcionarios input').forEach(input => input.value = '');
+    document.querySelectorAll('#funcionarios input:not([type=checkbox])').forEach(input => input.value = '');
+    if (window.preencherLojasVenda) window.preencherLojasVenda(null);
     document.getElementById('fTipoPrincipal').value = 'Mensalista';
     document.getElementById('fStatusFuncionario').value = STATUS_FUNCIONARIO_ATIVO;
     toggleTipoPagamento();
@@ -1100,10 +1113,13 @@ window.lancarComissao = async function() {
     const data = document.getElementById('dataComissao').value;
     const valorVendas = parseFloat(document.getElementById('valorVendasInput').value);
     const taxa = obterTaxaComissaoSelecionada();
+    // Quem vende em mais de uma loja: a loja da venda e, se for o caso, uma diária recebida na outra loja.
+    const ehDiariaOutraLoja = document.getElementById('tipoLancComissao')?.value === 'Diaria'
+        && document.getElementById('divTipoLancComissao')?.style.display !== 'none';
     
-    if(!idFunc || !data || isNaN(valorVendas)) return alert("Preencha o Vendedor, Data e Valor das Vendas!");
+    if(!idFunc || !data || isNaN(valorVendas) || valorVendas <= 0) return alert(ehDiariaOutraLoja ? "Preencha o Vendedor, a Data e o Valor da diária!" : "Preencha o Vendedor, Data e Valor das Vendas!");
 
-    const valorComissao = valorVendas * taxa;
+    const valorComissao = ehDiariaOutraLoja ? valorVendas : valorVendas * taxa;
     const taxaTexto = formatarTaxaComissao(taxa);
 
     const func = window.db.funcionarios.find(f => f.id == idFunc);
@@ -1120,12 +1136,29 @@ window.lancarComissao = async function() {
         data: data, 
         obs: `${taxaTexto} sobre ${fmtMoeda(valorVendas)}`
     };
+    if (window.DuasLojas && window.DuasLojas.vendeEmMaisDeUma(func)) {
+        const lojaVenda = document.getElementById('lojaVendaComissao')?.value || func.empresa;
+        if (ehDiariaOutraLoja && lojaVenda === func.empresa) return alert("Diária em outra loja: escolha a loja onde ele trabalhou, diferente da loja de origem.");
+        novoExtra.lojaVenda = lojaVenda;
+        if (ehDiariaOutraLoja) {
+            novoExtra.categoria = window.DuasLojas.CATEGORIA_DIARIA;
+            novoExtra.obs = `Diária em ${lojaVenda}`;
+        } else {
+            novoExtra.obs += ` (vendas em ${lojaVenda})`;
+        }
+    }
 
     try {
         await salvarRegistro(FIREBASE_AREAS.extras, novoExtra.id, novoExtra);
-        window.db.extras.push(novoExtra);
-        registrarLog('Financeiro', `Lançou comissão de ${fmtMoeda(valorComissao)} (${taxaTexto}) para ${func.nome}`);
-        alert(`Comissão de ${fmtMoeda(valorComissao)} (${taxaTexto}) lançada!`);
+        // A nuvem pode ter devolvido o lançamento antes: não repete na lista.
+        if (!window.db.extras.some(x => String(x.id) === String(novoExtra.id))) window.db.extras.push(novoExtra);
+        if (ehDiariaOutraLoja) {
+            registrarLog('Financeiro', `Lançou diária de ${fmtMoeda(valorComissao)} em ${novoExtra.lojaVenda} para ${func.nome}`);
+            alert(`Diária de ${fmtMoeda(valorComissao)} em ${novoExtra.lojaVenda} lançada!`);
+        } else {
+            registrarLog('Financeiro', `Lançou comissão de ${fmtMoeda(valorComissao)} (${taxaTexto}) para ${func.nome}${novoExtra.lojaVenda ? ` (vendas em ${novoExtra.lojaVenda})` : ''}`);
+            alert(`Comissão de ${fmtMoeda(valorComissao)} (${taxaTexto}) lançada!`);
+        }
     } catch (erro) {
         console.error("Falha ao salvar comissão:", erro);
         alert("❌ ERRO: a comissão não foi salva na nuvem.");
@@ -1146,6 +1179,13 @@ window.atualizarPreviewComissao = function() {
 
     const texto = document.getElementById('previewComissaoTexto');
     const el = document.getElementById('previewComissaoValor');
+    const diariaOutraLoja = document.getElementById('tipoLancComissao')?.value === 'Diaria' && document.getElementById('divTipoLancComissao')?.style.display !== 'none';
+    if (diariaOutraLoja) {
+        if(texto) texto.innerText = 'Diária (entra na folha):';
+        el.innerText = valorVendas.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+        el.style.color = "";
+        return;
+    }
     if(texto) texto.innerText = `Comissão (${porcentagemTexto}):`;
     el.innerText = `${comissao.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})} (${porcentagemTexto})`;
     el.style.color = "";
@@ -1237,7 +1277,7 @@ window.renderizarExtras = function() {
     listaVisivel.forEach(item => {
         const cor = item.tipo === 'Comissao' ? 'extra-comissao' : 'extra-despesa';
         const tituloCor = item.tipo === 'Comissao' ? 'txt-purple' : 'txt-orange';
-        const html = `<div class="extra-card ${cor}"><div class="extra-info"><h4 class="${tituloCor}">${item.categoria} - ${item.beneficiario}</h4><span>📅 ${fmtData(item.data)} | ${item.obs}</span></div><div class="extra-val ${tituloCor}">${fmtMoeda(item.valor)}</div><button class="btn-delete-pag" onclick="removerExtra(${item.id})">🗑️</button></div>`;
+        const html = `<div class="extra-card ${cor}"><div class="extra-info"><h4 class="${tituloCor}">${item.categoria === 'Diaria' ? 'Diária' : item.categoria} - ${item.beneficiario}${item.tipo === 'Comissao' && item.lojaVenda ? ` <span class="selo-origem">🏢 ${escaparHtml(item.lojaVenda)}</span>` : ''}</h4><span>📅 ${fmtData(item.data)} | ${item.obs}</span></div><div class="extra-val ${tituloCor}">${fmtMoeda(item.valor)}</div><button class="btn-delete-pag" onclick="removerExtra(${item.id})">🗑️</button></div>`;
         grid.insertAdjacentHTML('beforeend', html);
     });
 }
@@ -1653,7 +1693,7 @@ window.renderizarGraficos = function(dados) {
 }
 window.atualizarDashboard = function() {
     const hoje = new Date(); const mesAtual = hoje.getUTCMonth(); const anoAtual = hoje.getUTCFullYear();
-    let totalSalarios = 0, totalComissoes = 0, totalDespesas = 0, totalMoto = 0, rankingVendas = {}, rankingComissoes = {};
+    let totalSalarios = 0, totalComissoes = 0, totalDespesas = 0, totalMoto = 0, rankingVendas = {}, rankingComissoes = {}, rankingLojas = {};
     window.db.pagamentos.forEach(p => { const d = new Date(p.data); if (d.getUTCMonth() === mesAtual && d.getUTCFullYear() === anoAtual) totalSalarios += p.valor; });
     window.db.extras.forEach(e => {
         const d = new Date(e.data);
@@ -1661,7 +1701,14 @@ window.atualizarDashboard = function() {
             if (e.tipo === 'Despesa') totalDespesas += e.valor;
             else if (e.tipo === 'Comissao') {
                 totalComissoes += e.valor;
+                if (e.categoria === 'Diaria') return; // diária em outra loja: é ganho, não é venda
                 const vendasReais = e.valor / obterTaxaComissaoRegistro(e);
+                const funcVenda = window.db.funcionarios.find(f => String(f.id) === String(e.idFunc)) || window.db.funcionarios.find(f => f.nome === e.beneficiario);
+                const lojaDaVenda = e.lojaVenda || (funcVenda && funcVenda.empresa) || '';
+                if (lojaDaVenda) {
+                    if (!rankingLojas[e.beneficiario]) rankingLojas[e.beneficiario] = {};
+                    rankingLojas[e.beneficiario][lojaDaVenda] = (rankingLojas[e.beneficiario][lojaDaVenda] || 0) + vendasReais;
+                }
                 if (!rankingVendas[e.beneficiario]) rankingVendas[e.beneficiario] = 0;
                 if (!rankingComissoes[e.beneficiario]) rankingComissoes[e.beneficiario] = 0;
                 rankingVendas[e.beneficiario] += vendasReais;
@@ -1693,7 +1740,7 @@ window.atualizarDashboard = function() {
     if (sortedRank.length === 0) rankContainer.innerHTML = '<p style="color:var(--text-faint); text-align:center;">Nenhuma venda este mês.</p>';
     else sortedRank.forEach(([nome, vendas], index) => {
         const comissao = rankingComissoes[nome] || 0; const medalha = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `#${index+1}`; const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
-        rankContainer.insertAdjacentHTML('beforeend', `<div class="ranking-item"><span class="rank-pos ${rankClass}">${medalha}</span><span class="rank-name">${nome}</span><div style="text-align:right;"><div class="rank-xp">Vendeu: ${fmtMoeda(vendas)}</div><small style="color:var(--text-sub);">Comissão: ${fmtMoeda(comissao)}</small></div></div>`);
+        rankContainer.insertAdjacentHTML('beforeend', `<div class="ranking-item"><span class="rank-pos ${rankClass}">${medalha}</span><span class="rank-name">${nome}${Object.keys(rankingLojas[nome] || {}).length > 1 ? `<br><small style="color:var(--text-sub); font-weight:normal;">${Object.entries(rankingLojas[nome]).map(([loja, v]) => `${escaparHtml(loja)} ${fmtMoeda(v)}`).join(' · ')}</small>` : ''}</span><div style="text-align:right;"><div class="rank-xp">Vendeu: ${fmtMoeda(vendas)}</div><small style="color:var(--text-sub);">Comissão: ${fmtMoeda(comissao)}</small></div></div>`);
     });
 }
 window.exportarExcel = function() {
@@ -2136,6 +2183,7 @@ window.atualizarPrevisao = function() {
 
     // --- 3. PROCESSAR FUNCIONÁRIOS ---
     window.db.funcionarios.forEach(f => {
+        if (f.juntadoEm) return; // cadastro duplicado já juntado em outro
         // FILTRO DE LOJA
         const empresaFunc = (f.empresa || '').trim().toLowerCase();
         if (lojaSelecionada !== "" && empresaFunc !== lojaSelecionada) return;
@@ -2719,7 +2767,7 @@ window.filtrarGraficoExpandido = function() {
     } else { // Vendas
         let ranking = {};
         window.db.extras.forEach(e => {
-            if (e.data >= inicio && e.data <= fim && e.tipo === 'Comissao') {
+            if (e.data >= inicio && e.data <= fim && e.tipo === 'Comissao' && e.categoria !== 'Diaria') {
                 let taxa = obterTaxaComissaoRegistro(e);
                 let val = e.valor / taxa;
                 if(!ranking[e.beneficiario]) ranking[e.beneficiario] = 0;
@@ -2777,6 +2825,9 @@ window.mudarModoPagamento = function(modo) {
 
     const divSubTipo = document.getElementById('divSubTipoSalario');
     if(divSubTipo) divSubTipo.style.display = (modo === 'Salario') ? 'flex' : 'none';
+    const divParcelas = document.getElementById('divParcelasVale');
+    if(divParcelas) divParcelas.style.display = (modo === 'Vale') ? 'flex' : 'none';
+    if (window.atualizarResumoParcelasVale) window.atualizarResumoParcelasVale();
     
     if (window.atualizarPainelPagamentos) window.atualizarPainelPagamentos(); 
 }
@@ -2974,6 +3025,17 @@ window.atualizarPainelPagamentos = function() {
             if(pagoSalario > 0) htmlDetalhes += `<div style="display:flex; justify-content:space-between; color:var(--danger); margin-top:5px; border-top:1px dashed var(--border-color); padding-top:5px;"><span>💸 Já Recebido:</span> <span>- ${fmtMoeda(pagoSalario)}</span></div>`;
             
             htmlDetalhes += `</div>`;
+            // Extrato: cada valor com a loja de onde vem, e o total a receber no fim.
+            if (window.htmlExtratoFuncionario) {
+                const dentroDoPeriodo = (d) => (tipoPeriodo === 'MES' ? String(d).startsWith(dataRefStr.slice(0, 7)) : !!range && d >= range.start && d <= range.end);
+                const htmlExtrato = window.htmlExtratoFuncionario({
+                    func, dentro: dentroDoPeriodo, totalComissoes, salarioBase, diarias: valorTotalDiarias, diasDiarias: diasContados,
+                    entregas: totalEntregas, saldoAnterior: saldoAnteriorSalario, valesDescontados: totalValesDescontados,
+                    jaPago: pagoSalario, valesPendentes: totalValesAbertos, liquido: saldoLiquidoSalario,
+                    periodo: tipoPeriodo === 'MES' ? `${dataRefStr.slice(5, 7)}/${dataRefStr.slice(0, 4)}` : (range ? `${fmtData(range.start)} a ${fmtData(range.end)}` : ''),
+                });
+                if (htmlExtrato) htmlDetalhes = htmlExtrato;
+            }
 
             divAviso.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -3133,6 +3195,10 @@ window.lancarPagamento = async function() {
     if(!func) return alert("Funcionário não encontrado!");
     if(!funcionarioEstaAtivo(func)) return alert("Não é possível registrar novos lançamentos para funcionário inativo.");
 
+    // Vale: 1x, 2x ou 3x. Em mais de uma vez, cada parcela vira um vale pendente no mês dela.
+    const parcelasVale = tipo === 'Vale' ? (parseInt(document.getElementById('parcelasVale')?.value, 10) || 1) : 1;
+    if (parcelasVale > 1 && Math.round(valor * 100) < parcelasVale) return alert('Valor pequeno demais para parcelar.');
+
     const novoPag = {
         id: Date.now(),
         idFunc: String(idFunc),
@@ -3152,8 +3218,17 @@ window.lancarPagamento = async function() {
     try {
         await salvarRegistro(FIREBASE_AREAS.pagamentos, novoPag.id, novoPag);
         upsertDbItem('pagamentos', novoPag);
-        registrarLog('Financeiro', `Lançou ${tipo} de ${fmtMoeda(valor)} para ${func.nome}`);
+        registrarLog('Financeiro', `Lançou ${tipo} de ${fmtMoeda(valor)} para ${func.nome}${parcelasVale > 1 ? ` em ${parcelasVale}x` : ''}`);
         salvo = true;
+        if (parcelasVale > 1) {
+            try {
+                const parcelas = await window.parcelarValeNuvem(novoPag.id, parcelasVale);
+                parcelas.forEach(item => upsertDbItem('pagamentos', item));
+            } catch (erroParcelas) {
+                console.error('Vale salvo, mas não parcelado:', erroParcelas);
+                alert(`⚠️ O vale foi salvo inteiro (1x), mas não consegui dividir em ${parcelasVale}x. Use o botão "Parcelas" no cartão do vale.`);
+            }
+        }
     } catch (erro) {
         console.error("Falha ao salvar pagamento:", erro);
         alert("❌ ERRO: a operação não foi salva na nuvem.");
@@ -3165,6 +3240,9 @@ window.lancarPagamento = async function() {
 
     document.getElementById('valorPagamento').value = '';
     document.getElementById('descPagamento').value = '';
+    const seletorParcelas = document.getElementById('parcelasVale');
+    if (seletorParcelas) seletorParcelas.value = '1';
+    window.atualizarResumoParcelasVale();
 
     window.atualizarPainelPagamentos();
     window.atualizarDashboard();
@@ -3405,7 +3483,7 @@ document.addEventListener('click', function(e) {
 // === SISTEMA DE STATUS DO VALE (PENDENTE / DESCONTADO) ===
 // ============================================================
 // ============================================================
-// === PARCELAMENTO DO VALE (ATÉ 3X) ===
+// === PARCELAMENTO DO VALE (1X, 2X OU 3X) ===
 // ============================================================
 // Cada parcela é um vale pendente próprio, no mês dele; "Descontar do Salário" vale para cada uma.
 function seloParcela(p) {
@@ -3416,14 +3494,53 @@ function seloParcela(p) {
 function botoesParcelamento(p) {
     if (!window.ValeParcelas || p.tipo !== 'Vale' || normalizarStatusVale(p.status) !== 'PENDENTE') return '';
     const estilo = 'background:var(--bg-soft); color:var(--text-main); border:1px solid var(--border-color); padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; margin-bottom:10px;';
-    if (!p.grupoParcelas) {
-        return `<button style="${estilo}" onclick="parcelarValePagamento(${p.id})">🧩 Parcelar (até ${window.ValeParcelas.MAX_PARCELAS}x)</button>`;
+    // Num vale já parcelado, o botão fica só na parcela 1 e enquanto nenhuma parcela foi descontada.
+    if (p.grupoParcelas) {
+        if (String(p.id) !== String(p.grupoParcelas)) return '';
+        const grupo = window.ValeParcelas.parcelasDoGrupo(window.db.pagamentos, p.grupoParcelas);
+        if (grupo.some(x => normalizarStatusVale(x.status) !== 'PENDENTE')) return '';
     }
-    // "Juntar" só aparece na parcela 1 e enquanto nenhuma parcela foi descontada.
-    if (String(p.id) !== String(p.grupoParcelas)) return '';
-    const grupo = window.ValeParcelas.parcelasDoGrupo(window.db.pagamentos, p.grupoParcelas);
-    if (grupo.some(x => normalizarStatusVale(x.status) !== 'PENDENTE')) return '';
-    return `<button style="${estilo}" onclick="juntarParcelasPagamento('${escaparHtml(String(p.grupoParcelas))}')">↩️ Juntar parcelas</button>`;
+    const atual = p.grupoParcelas ? p.parcelas : 1;
+    return `<button style="${estilo}" onclick="parcelarValePagamento(${p.id})">🧩 Parcelas: ${atual}x (escolher 1x, 2x ou 3x)</button>`;
+}
+
+// Mostra, no formulário de vale, quanto sai em cada mês conforme o número de parcelas.
+window.atualizarResumoParcelasVale = function() {
+    const alvo = document.getElementById('resumoParcelasVale');
+    if (!alvo || !window.ValeParcelas) return;
+    const n = parseInt(document.getElementById('parcelasVale')?.value, 10) || 1;
+    const valor = parseFloat(document.getElementById('valorPagamento')?.value);
+    const data = document.getElementById('dataPagamento')?.value;
+    if (n < 2 || !Number.isFinite(valor) || valor <= 0 || !data) { alvo.textContent = ''; return; }
+    alvo.textContent = window.ValeParcelas.planoParcelas(valor, data, n).map(x => `${x.parcela}/${n}: ${fmtMoeda(x.valor)} em ${fmtData(x.data)}`).join(' · ');
+}
+
+// Janela com as três opções (1x, 2x, 3x) e o que sai do salário em cada mês.
+function escolherParcelasVale(p, opcoes) {
+    return new Promise(resolve => {
+        const fundo = document.createElement('div');
+        fundo.id = 'modalParcelasVale';
+        fundo.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:10000; display:flex; justify-content:center; align-items:center;';
+        const fechar = (n) => { fundo.remove(); resolve(n); };
+        const cartoes = opcoes.opcoes.map(o => {
+            const linhas = o.plano.map(x => `<div style="font-size:0.85em; color:var(--text-sub);">${o.n === 1 ? 'De uma vez' : `${x.parcela}/${o.n}`}: <b>${fmtMoeda(x.valor)}</b> em ${fmtData(x.data)}</div>`).join('');
+            const marca = o.n === opcoes.atual ? ' <span class="selo-origem">atual</span>' : '';
+            return `<button type="button" data-parcelas="${o.n}" ${o.bloqueio ? 'disabled' : ''} style="text-align:left; width:100%; margin-bottom:10px; padding:12px; border-radius:8px; cursor:pointer; background:var(--bg-soft); color:var(--text-main); border:${o.n === opcoes.atual ? '2px solid var(--accent)' : '1px solid var(--border-color)'};">
+                <div style="font-weight:bold; font-size:1.1em;">${o.n}x${marca}</div>${o.bloqueio ? `<div style="font-size:0.85em;">${o.bloqueio}</div>` : linhas}</button>`;
+        }).join('');
+        fundo.innerHTML = `<div class="modal-content">
+            <h3 style="margin-top:0;">🧩 Vale de ${escaparHtml(p.nomeFunc)}: ${fmtMoeda(opcoes.total)}</h3>
+            <p style="color:var(--text-sub); margin-top:0;">Em quantas vezes descontar do salário?</p>
+            ${cartoes}
+            <button type="button" data-parcelas="" style="width:100%; padding:8px; border-radius:6px; cursor:pointer; background:none; color:var(--text-sub); border:1px solid var(--border-color);">Cancelar</button>
+        </div>`;
+        fundo.addEventListener('click', e => {
+            if (e.target === fundo) return fechar(null);
+            const botao = e.target.closest('[data-parcelas]');
+            if (botao && !botao.disabled) fechar(botao.dataset.parcelas ? Number(botao.dataset.parcelas) : null);
+        });
+        document.body.appendChild(fundo);
+    });
 }
 
 window.parcelarValePagamento = async function(id) {
@@ -3432,29 +3549,35 @@ window.parcelarValePagamento = async function(id) {
     if (!p) return;
     if (typeof window.parcelarValeNuvem !== 'function') return alert('A conexão com a nuvem ainda não foi inicializada. Aguarde e tente novamente.');
 
-    const resposta = prompt(`Parcelar o vale de ${fmtMoeda(p.valor)} de ${p.nomeFunc} em quantas vezes? (2 ou 3)`, '2');
-    if (resposta === null) return;
-    const n = parseInt(resposta, 10);
-    const motivo = window.ValeParcelas.motivoNaoParcelar(p, n);
-    if (motivo) return alert(motivo);
-
-    const partes = window.ValeParcelas.dividirCentavos(Math.round(p.valor * 100), n)
-        .map((c, i) => `${i + 1}/${n}: ${fmtMoeda(c / 100)} em ${fmtData(window.ValeParcelas.somarMeses(p.data, i))}`);
-    if (!confirm(`Parcelar assim?\n\n${partes.join('\n')}\n\nCada parcela é descontada do salário separadamente.`)) return;
+    const normalizados = window.db.pagamentos.map(x => (x.tipo === 'Vale' ? { ...x, status: normalizarStatusVale(x.status) } : x));
+    const opcoes = window.ValeParcelas.opcoesDeParcelas(normalizados.find(x => String(x.id) === String(id)), normalizados);
+    if (opcoes.bloqueio) return alert(opcoes.bloqueio);
+    const n = await escolherParcelasVale(p, opcoes);
+    if (!n || n === opcoes.atual) return;
 
     const operacao = iniciarOperacao(`parcelar-vale:${String(id)}`);
     if (!operacao) return;
+    let juntou = false;
     try {
-        const parcelas = await window.parcelarValeNuvem(p.id, n);
-        parcelas.forEach(item => upsertDbItem('pagamentos', item));
-        registrarLog('Financeiro', `Parcelou vale ${String(id)} de ${p.nomeFunc} (${fmtMoeda(p.valor)}) em ${n}x`);
+        // Trocar o número de parcelas: primeiro volta a ser um vale só, depois divide de novo.
+        if (opcoes.atual > 1) {
+            const { juntado, apagados } = await window.juntarParcelasNuvem(p.grupoParcelas);
+            apagados.forEach(idParcela => removerDbItem('pagamentos', idParcela));
+            upsertDbItem('pagamentos', juntado);
+            juntou = true;
+        }
+        if (n > 1) {
+            const parcelas = await window.parcelarValeNuvem(opcoes.idOriginal, n);
+            parcelas.forEach(item => upsertDbItem('pagamentos', item));
+        }
+        registrarLog('Financeiro', `Vale ${opcoes.idOriginal} de ${p.nomeFunc} (${fmtMoeda(opcoes.total)}): de ${opcoes.atual}x para ${n}x`);
+        alert(n === 1 ? 'Vale em 1x: desconto de uma vez só.' : `Vale em ${n}x. As parcelas aparecem no mês de cada uma.`);
+    } catch (erro) {
+        console.error('Falha ao mudar as parcelas do vale:', erro);
+        alert(`❌ ERRO: as parcelas não foram alteradas${juntou ? ' por completo (o vale ficou em 1x)' : ''}. ${erro && erro.message ? erro.message : ''}`);
+    } finally {
         window.atualizarPainelPagamentos();
         window.atualizarDashboard();
-        alert(`Vale parcelado em ${n}x. As parcelas aparecem no mês de cada uma.`);
-    } catch (erro) {
-        console.error('Falha ao parcelar o vale:', erro);
-        alert(`❌ ERRO: o vale não foi parcelado. ${erro && erro.message ? erro.message : ''}`);
-    } finally {
         finalizarOperacao(operacao, FIREBASE_AREAS.pagamentos);
     }
 }

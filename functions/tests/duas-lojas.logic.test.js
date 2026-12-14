@@ -173,3 +173,16 @@ test("lucro por loja: a comissão vai para a loja da venda; salário e reserva f
   assert.equal(c2.Ventura?.reserva ?? 0, 0);
   assert.equal(L.filtrarPorLoja({ funcionarios: [func], extras }, "Ventura").extras.length, 1);
 });
+
+test('anotação entre parênteses no nome não impede achar o par', () => {
+  const D = require('../../duas-lojas.js');
+  const pares = D.sugerirPares([
+    { id: 1, nome: 'ALBERT MARIANO (VENDEDOR)', empresa: 'Contento', tipo: 'Diaria', salario: 0 },
+    { id: 2, nome: 'Albert Mariano', empresa: 'Bar Araújo', tipo: 'Quinzenal', salario: 2000 },
+    { id: 3, nome: 'Alberto Lima', empresa: 'Bar Araújo', tipo: 'Diaria', salario: 0 },
+  ]);
+  assert.equal(pares.length, 1);
+  assert.equal(pares[0].principal.id, 2);
+  assert.equal(pares[0].secundario.id, 1);
+  assert.equal(D.nomeSugerido('ALBERT MARIANO (VENDEDOR)'), 'ALBERT MARIANO');
+});

@@ -86,13 +86,14 @@
 
     // Nome sem o nome da loja no fim: "Albert Araújo" e "Albert (Ventura)" viram "albert".
     function nomeBase(nome) {
-        const partes = limpar(nome).replace(/[()\-–_/.,]+/g, ' ').split(/\s+/).filter(Boolean);
+        // O que vem entre parênteses é anotação ("(VENDEDOR)", "(COZINHA)"), não faz parte do nome.
+        const partes = limpar(nome).replace(/\([^)]*\)?/g, ' ').replace(/[()\-–_/.,]+/g, ' ').split(/\s+/).filter(Boolean);
         while (partes.length > 1 && PALAVRAS_LOJA.has(partes[partes.length - 1])) partes.pop();
         return partes.join(' ');
     }
     // Como o nome fica depois de juntar: o do principal, sem a loja no fim.
     function nomeSugerido(nome) {
-        const partes = texto(nome).replace(/[()]+/g, ' ').split(/\s+/).filter(Boolean);
+        const partes = texto(nome).replace(/\([^)]*\)?/g, ' ').replace(/[()]+/g, ' ').split(/\s+/).filter(Boolean);
         while (partes.length > 1 && PALAVRAS_LOJA.has(limpar(partes[partes.length - 1]).replace(/[^a-z]/g, ''))) partes.pop();
         return partes.join(' ');
     }

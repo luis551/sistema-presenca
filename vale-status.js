@@ -54,6 +54,8 @@
             else if (Object.prototype.hasOwnProperty.call(dadosAtuais, campo)) protegido[campo] = dadosAtuais[campo];
             else delete protegido[campo];
         });
+        // O mês em que o vale foi descontado acompanha o status que está valendo.
+        if (dadosAtuais.descontadoEm) protegido.descontadoEm = dadosAtuais.descontadoEm;
         return protegido;
     }
 

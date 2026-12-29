@@ -632,6 +632,7 @@
     <script src="duas-lojas.js"></script>
     <script src="lucro-mes.js"></script>
     <script src="importar-vendas.js"></script>
+    <script src="saldo-mes.js"></script>
     <script src="script.js"></script>
     <script src="duas-lojas-tela.js"></script>
     <script src="lucro-painel.js"></script>
@@ -979,13 +980,24 @@
             }));
         };
 
-        window.salvarStatusValeNuvem = async function(idDocumento, statusDesejado) {
+        window.salvarStatusValeNuvem = async function(idDocumento, statusDesejado, descontadoEm = null) {
             exigirColecaoPronta('rh_pagamentos');
             if (!window.ValeStatus) throw new Error('Validação de vale não inicializada.');
 
             const id = String(idDocumento);
             const referencia = doc(dbFirestore, 'rh_pagamentos', id);
             const chave = `vale-status:${id}`;
+
+            // O mês do desconto vai antes e em separado: a regra do banco não aceita outros campos junto com o status.
+            // Enquanto o vale está pendente este campo não vale nada, então parar no meio não muda conta nenhuma.
+            if (descontadoEm && statusDesejado === 'PAGO') {
+                await executarEscrita(`vale-desconto:${id}`, () => runTransaction(dbFirestore, async transaction => {
+                    const snapshot = await transaction.get(referencia);
+                    if (!snapshot.exists()) throw new Error('Vale não encontrado no servidor.');
+                    if (window.ValeStatus.normalizarStatus(snapshot.data().status) !== 'PENDENTE') return;
+                    transaction.update(referencia, { descontadoEm });
+                }));
+            }
 
             await executarEscrita(chave, () => runTransaction(dbFirestore, async transaction => {
                 const snapshot = await transaction.get(referencia);

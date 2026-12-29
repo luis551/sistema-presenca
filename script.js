@@ -738,7 +738,7 @@ window.sairDoSistema = async function() {
 // --- GARANTIR QUE ABRE NA SEGUNDA-FEIRA ---
 window.onload = () => {
     // Define as datas dos formulários para hoje
-    const hojeIso = new Date().toISOString().split('T')[0];
+    const hojeIso = hojeLocalIso();
     if(document.getElementById('dataPresenca')) document.getElementById('dataPresenca').value = hojeIso;
     if(document.getElementById('dataPagamento')) document.getElementById('dataPagamento').value = hojeIso;
     if(document.getElementById('dataComissao')) document.getElementById('dataComissao').value = hojeIso;
@@ -758,6 +758,12 @@ const fmtDataSimples = (d) => { if(!d) return '--/--/--'; const [ano, mes, dia] 
 
 const STATUS_FUNCIONARIO_ATIVO = 'Ativo';
 const STATUS_FUNCIONARIO_INATIVO = 'Inativo / Demitido';
+
+// Data de hoje no relógio de quem usa (toISOString é o horário de Londres e vira o dia às 21h).
+function hojeLocalIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 function obterStatusFuncionario(funcionario) {
     if (!funcionario || !funcionario.statusFuncionario) return STATUS_FUNCIONARIO_ATIVO;
@@ -889,6 +895,9 @@ window.processarFormularioFuncionario = async function() {
             };
             // Marcas de cadastro juntado não se perdem ao editar.
             const anterior = window.db.funcionarios[index];
+            // Salário novo vale deste mês em diante; os meses passados continuam com o antigo.
+            const historico = window.SaldoMes.historicoAoEditar(anterior, funcAtualizado, hojeLocalIso());
+            if (historico.length) funcAtualizado.historicoSalario = historico;
             ['juntadoEm', 'juntadoNome', 'juntadoData'].forEach(campo => { if (anterior[campo]) funcAtualizado[campo] = anterior[campo]; });
 
             try {
@@ -1392,6 +1401,9 @@ window.calcularSaldoGlobal = function(f, dataRefStr) {
 // 1. Regra de Liberação (Semanal/Quinzenal/Mensal)
 // --- NOVA LÓGICA: ATUALIZAÇÃO ÀS SEGUNDAS-FEIRAS ---
 window.calcularTetoLiberado = function(func, dataStr) {
+    // Antes do mês de entrada não há salário; nos meses passados vale o salário da época.
+    if (window.SaldoMes.antesDaEntrada(func, dataStr)) return 0;
+    func = window.SaldoMes.vigente(func, dataStr);
     if (func.tipo === 'Mensal') return func.salario; 
     if (func.tipo === 'Diaria') return 0; 
     
@@ -1520,8 +1532,9 @@ window.getTotalMotoboyMes = function(idFunc, dataRefStr) {
 }
 // 3. Calcula Ganhos do Mês (Sem olhar passado)
 window.calcularGanhosNoMes = function(idFunc, dataRefStr) {
-    const func = window.db.funcionarios.find(f => f.id == idFunc); 
-    if (!func) return 0;
+    const cadastro = window.db.funcionarios.find(f => f.id == idFunc); 
+    if (!cadastro) return 0;
+    const func = window.SaldoMes.vigente(cadastro, dataRefStr);
     
     let totalGanhos = 0; 
     const [anoRef, mesRef] = dataRefStr.split('-'); 
@@ -1574,7 +1587,7 @@ window.getTotalPagoNoMes = function(idFunc, dataReferencia) {
     const anoRef = dataRef.getUTCFullYear();
     
     return window.db.pagamentos.filter(p => {
-        const d = new Date(p.data);
+        const d = new Date(window.SaldoMes.dataNaFolha(p));
         return p.idFunc == idFunc
             && d.getUTCMonth() == mesRef
             && d.getUTCFullYear() == anoRef
@@ -1583,27 +1596,32 @@ window.getTotalPagoNoMes = function(idFunc, dataReferencia) {
 }
 // --- CORREÇÃO DO SALDO ANTERIOR (OLHANDO O MÊS CHEIO) ---
 // --- CORREÇÃO DO SALDO ANTERIOR SEPARADO (SALÁRIO E PASSAGEM) ---
+// Saldo com que o mês começa. A conta e a virada para a regra nova ficam em saldo-mes.js.
 window.getSaldoMesAnterior = function(idFunc, dataRefStr) {
+    return window.SaldoMes.saldoInicial(
+        dataRefStr.slice(0, 7),
+        (mes) => resultadoDoMes(idFunc, mes),
+        (mes) => saldoAnteriorContaAntiga(idFunc, `${mes}-01`)
+    );
+}
+
+// Regra antiga: só o resultado do mês anterior (e nada em janeiro). Vale para os meses até a virada.
+function saldoAnteriorContaAntiga(idFunc, dataRefStr) {
     const parts = dataRefStr.split('-');
     const ano = parseInt(parts[0]);
     const mes = parseInt(parts[1]); 
 
-    // Ignora Janeiro (pois dezembro é outro ano e não temos o ref do ano passado configurado pra virada ainda)
     if (mes === 1) return { salario: 0, passagem: 0 }; 
+    return resultadoDoMes(idFunc, `${ano}-${String(mes - 1).padStart(2, '0')}`);
+}
 
-    let mesAnt = mes - 1;
-    let anoAnt = ano;
-    if (mesAnt === 0) { 
-        mesAnt = 12;
-        anoAnt = ano - 1;
-    }
-    
-    // Pega o último dia do mês anterior
-    const ultimoDia = new Date(anoAnt, mesAnt, 0).getDate(); 
-    const refAnterior = `${anoAnt}-${String(mesAnt).padStart(2, '0')}-${ultimoDia}`;
+// Ganhos menos pagamentos de um mês inteiro, com salário e passagem separados.
+function resultadoDoMes(idFunc, mesStr) {
+    const refAnterior = window.SaldoMes.ultimoDia(mesStr);
 
-    const func = window.db.funcionarios.find(f => f.id == idFunc);
-    if(!func) return { salario: 0, passagem: 0 };
+    const cadastro = window.db.funcionarios.find(f => f.id == idFunc);
+    if(!cadastro) return { salario: 0, passagem: 0 };
+    const func = window.SaldoMes.vigente(cadastro, refAnterior);
 
     // 1. Calcula Ganhos Separados
     let ganhoSalario = 0;
@@ -1615,7 +1633,7 @@ window.getSaldoMesAnterior = function(idFunc, dataRefStr) {
     if (func.tipo !== 'Diaria') ganhoSalario += window.calcularTetoLiberado(func, refAnterior);
 
     Object.keys(window.db.presencas).forEach(diaStr => {
-        if(diaStr.startsWith(`${anoAnt}-${String(mesAnt).padStart(2, '0')}`)) { 
+        if(diaStr.startsWith(mesStr)) { 
             const reg = window.db.presencas[diaStr].find(r => r.id == idFunc);
             if(reg) {
                 if (func.tipo !== 'Diaria') { 
@@ -1636,7 +1654,7 @@ window.getSaldoMesAnterior = function(idFunc, dataRefStr) {
     let pagoPassagem = 0;
 
     window.db.pagamentos.forEach(p => {
-        if (p.idFunc == idFunc && p.data.startsWith(`${anoAnt}-${String(mesAnt).padStart(2, '0')}`)) {
+        if (p.idFunc == idFunc && window.SaldoMes.dataNaFolha(p).startsWith(mesStr)) {
             if (p.tipo === 'Passagem') pagoPassagem += p.valor;
             else if (pagamentoDescontaSaldo(p)) pagoSalario += p.valor;
         }
@@ -2582,8 +2600,8 @@ window.calcularGanhosRange = function(idFunc, startStr, endStr) {
 window.getPagamentosRange = function(idFunc, startStr, endStr) {
     return window.db.pagamentos.reduce((acc, p) => {
         if (String(p.idFunc) === String(idFunc)
-            && p.data >= startStr
-            && p.data <= endStr
+            && window.SaldoMes.dataNaFolha(p) >= startStr
+            && window.SaldoMes.dataNaFolha(p) <= endStr
             && pagamentoDescontaSaldo(p)) {
             return acc + p.valor;
         }
@@ -2894,8 +2912,9 @@ window.atualizarPainelPagamentos = function() {
     // 3. SEU CÓDIGO ORIGINAL COMEÇA AQUI EMBAIXO
     const dataRefStr = dataInput ? dataInput : new Date().toISOString().split('T')[0];
     const tipoPeriodo = filtroPeriodo ? filtroPeriodo.value : 'MES';
-    const func = window.db.funcionarios.find(f => String(f.id) === String(idFunc));
-    if(!func) return;
+    const cadastro = window.db.funcionarios.find(f => String(f.id) === String(idFunc));
+    if(!cadastro) return;
+    const func = window.SaldoMes.vigente(cadastro, dataRefStr);
     
     let range = null;
     if(tipoPeriodo !== 'MES' && window.getRangeDatas) range = window.getRangeDatas(tipoPeriodo, dataRefStr);
@@ -2984,9 +3003,7 @@ window.atualizarPainelPagamentos = function() {
 
     (window.db.pagamentos || []).forEach(p => {
         if(String(p.idFunc) !== String(idFunc)) return;
-        let entra = false;
-        if(tipoPeriodo === 'MES') { if(p.data.startsWith(dataRefStr.slice(0,7))) entra = true; }
-        else if (range) { if(p.data >= range.start && p.data <= range.end) entra = true; }
+        const entra = lancamentoNoPeriodo(p, tipoPeriodo, dataRefStr, range);
 
         if(entra) {
             pagamentosDesteCara.push(p);
@@ -3142,6 +3159,15 @@ window.atualizarPainelPagamentos = function() {
         }
     }
 }
+// O lançamento entra no período aberto? Vale descontado conta no dia do desconto,
+// e vale pendente de antes continua aparecendo até ser descontado.
+function lancamentoNoPeriodo(p, tipoPeriodo, dataRefStr, range) {
+    const mes = dataRefStr.slice(0, 7);
+    if (window.SaldoMes.valeAtrasado(p, range ? range.start : `${mes}-01`)) return true;
+    const dia = window.SaldoMes.dataNaFolha(p);
+    return range ? (dia >= range.start && dia <= range.end) : (tipoPeriodo === 'MES' && dia.startsWith(mes));
+}
+
 // 3. Atualiza a Lista de Pagamentos (Visual - Agora separando pelas Abas!)
 window.filtrarGridPagamentos = function(idFunc, tipoPeriodo, dataRefStr, range) {
     const gridPag = document.getElementById('gridPagamentos');
@@ -3150,11 +3176,7 @@ window.filtrarGridPagamentos = function(idFunc, tipoPeriodo, dataRefStr, range) 
 
     let lista = window.db.pagamentos.filter(p => {
         if(String(p.idFunc) !== String(idFunc)) return false;
-        if(tipoPeriodo === 'MES') {
-            if(!p.data.startsWith(dataRefStr.slice(0,7))) return false;
-        } else if(range) {
-            if(p.data < range.start || p.data > range.end) return false;
-        }
+        if(!lancamentoNoPeriodo(p, tipoPeriodo, dataRefStr, range)) return false;
 
         // 🔮 MAGIA DO FILTRO DAS ABAS: Só mostra os cards da aba que está aberta
         if (modoPagamentoAtual === 'Salario' && p.tipo !== 'Pagamento') return false;
@@ -3249,6 +3271,15 @@ window.lancarPagamento = async function() {
     alert("Operação registrada e confirmada na nuvem!");
 }
 
+// Avisa quando o vale é de um mês e está sendo cobrado (ou foi descontado) em outro.
+function avisoMesDoVale(p) {
+    if (p.tipo !== 'Vale') return '';
+    const mesAberto = (document.getElementById('dataPagamento')?.value || hojeLocalIso()).slice(0, 7);
+    if (window.SaldoMes.valeAtrasado(p, `${mesAberto}-01`)) return '<div class="pag-desc" style="color:var(--danger); font-weight:bold;">⚠️ Vale atrasado: é de um mês anterior e ainda não foi descontado</div>';
+    const dia = window.SaldoMes.dataNaFolha(p);
+    return dia.slice(0, 7) !== p.data.slice(0, 7) ? `<div class="pag-desc">Descontado na folha de ${dia.slice(5, 7)}/${dia.slice(0, 4)}</div>` : '';
+}
+
 window.renderizarCardsPagamento = function(lista) {
     const grid = document.getElementById('gridPagamentos');
     if (lista.length === 0) { grid.innerHTML = '<p style="color:var(--text-faint); width:100%; text-align:center;">Nenhum registro.</p>'; return; }
@@ -3289,6 +3320,7 @@ window.renderizarCardsPagamento = function(lista) {
             <div class="pag-header"><span class="pag-date">📅 ${fmtData(p.data)}</span><div class="pag-nome">${p.nomeFunc}</div></div>
             <div class="pag-desc" style="font-weight:bold; font-size:0.8em; color:var(--text-sub);">${icone} ${seloOrigem(p)} ${seloParcela(p)}</div>
             <div class="pag-desc">"${p.desc || 'Sem descrição'}"</div>
+            ${avisoMesDoVale(p)}
             ${botoesExtras}
             <div class="pag-footer">
                 <div class="${valorClass}">${fmtMoeda(p.valor)}</div>
@@ -3626,7 +3658,9 @@ window.toggleStatusValePagamento = async function(id) {
     if (!operacao) return;
 
     try {
-        const confirmado = await window.salvarStatusValeNuvem(p.id, novoStatus);
+        // O desconto entra na folha da data aberta na tela, mesmo que o vale seja de um mês anterior.
+        const descontadoEm = novoStatus === 'PAGO' ? (document.getElementById('dataPagamento')?.value || hojeLocalIso()) : null;
+        const confirmado = await window.salvarStatusValeNuvem(p.id, novoStatus, descontadoEm);
         upsertDbItem('pagamentos', confirmado);
         registrarLog('Financeiro', acao);
         window.atualizarPainelPagamentos();

@@ -6,8 +6,10 @@
     if (root) root.SaldoMes = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
     // Até este mês a tela continua com a conta antiga, para não mudar mês já pago.
-    // O mês seguinte começa com o saldo que a tela deste mês mostra, e daí em diante o saldo sempre segue.
+    // O mês seguinte começa com o saldo de dezembro que foi conferido (zero enquanto ninguém confere),
+    // e daí em diante o saldo sempre segue.
     const ULTIMO_MES_CONTA_ANTIGA = '2026-12';
+    const PRIMEIRO_MES_NOVO = '2027-01';
     const pad = (n) => String(n).padStart(2, '0');
     const mesDe = (data) => String(data || '').slice(0, 7);
 
@@ -22,13 +24,14 @@
 
     /**
      * Saldo com que o mês começa: { salario, passagem }.
-     * resultadoDoMes(mes) = ganhos menos pagos só daquele mês; contaAntiga(mes) = saldo inicial pela regra antiga.
+     * resultadoDoMes(mes) = ganhos menos pagos só daquele mês; contaAntiga(mes) = saldo inicial pela regra antiga;
+     * abertura = saldo de dezembro conferido (saldoAbertura do cadastro), se já houver.
      */
-    function saldoInicial(mes, resultadoDoMes, contaAntiga) {
+    function saldoInicial(mes, resultadoDoMes, contaAntiga, abertura) {
         if (mes <= ULTIMO_MES_CONTA_ANTIGA) return contaAntiga(mes);
-        const saldo = { ...contaAntiga(ULTIMO_MES_CONTA_ANTIGA) };
+        const saldo = { salario: Number(abertura?.salario) || 0, passagem: Number(abertura?.passagem) || 0 };
         const meses = [];
-        for (let m = mesAnterior(mes); m >= ULTIMO_MES_CONTA_ANTIGA; m = mesAnterior(m)) meses.push(m);
+        for (let m = mesAnterior(mes); m >= PRIMEIRO_MES_NOVO; m = mesAnterior(m)) meses.push(m);
         for (const m of meses.reverse()) {
             const r = resultadoDoMes(m);
             saldo.salario += r.salario;
@@ -68,13 +71,19 @@
 
     // Dia em que o lançamento conta na folha. Vale descontado conta no dia escolhido ao descontar;
     // os descontados antes desta regra não têm "descontadoEm" e ficam na data do vale, como sempre.
-    const dataNaFolha = (p) => (p.tipo === 'Vale' && !pendente(p) && p.descontadoEm ? p.descontadoEm : p.data);
+    // Vale antigo já conferido que não entra em folha nenhuma ("já foi descontado" ou "não cobrar") devolve vazio.
+    const FORA_DA_FOLHA = 'FORA:';
+    const foraDaFolha = (p) => p?.tipo === 'Vale' && !pendente(p) && String(p.descontadoEm || '').startsWith(FORA_DA_FOLHA);
+    const dataNaFolha = (p) => (foraDaFolha(p) ? '' : (p.tipo === 'Vale' && !pendente(p) && p.descontadoEm ? p.descontadoEm : p.data));
+
+    // Vale pendente de antes de dezembro de 2026: não cai na cobrança do mês, espera na lista de conferir.
+    const valeAntigo = (p) => pendente(p) && mesDe(p.data) < ULTIMO_MES_CONTA_ANTIGA;
 
     // Vale que ficou para trás: ainda pendente e de antes do período aberto na tela.
-    const valeAtrasado = (p, inicioDoPeriodo) => pendente(p) && String(p.data) < inicioDoPeriodo;
+    const valeAtrasado = (p, inicioDoPeriodo) => pendente(p) && !valeAntigo(p) && String(p.data) < inicioDoPeriodo;
 
     return Object.freeze({
-        ULTIMO_MES_CONTA_ANTIGA, mesDe, mesAnterior, ultimoDia, saldoInicial,
-        historicoAoEditar, vigente, antesDaEntrada, dataNaFolha, valeAtrasado,
+        ULTIMO_MES_CONTA_ANTIGA, PRIMEIRO_MES_NOVO, FORA_DA_FOLHA, mesDe, mesAnterior, ultimoDia, saldoInicial,
+        historicoAoEditar, vigente, antesDaEntrada, dataNaFolha, valeAtrasado, valeAntigo, foraDaFolha,
     });
 });

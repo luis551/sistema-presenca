@@ -923,3 +923,16 @@ details.lucro-card summary { cursor: pointer; font-weight: 700; }
 @media (max-width: 640px) { .juntar-par { grid-template-columns: 1fr; } .juntar-seta { transform: rotate(90deg); justify-self: center; } }
 .btn-small { background: var(--bg-soft); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 12px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
 .btn-small:hover { border-color: var(--accent); }
+
+/* Conferência da virada: saldos de dezembro e vales antigos */
+.conf-item { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin: 10px 0; }
+.conf-item h4 { margin: 0 0 6px; }
+.conf-item summary, .conf-origem summary { cursor: pointer; padding: 6px 0; }
+.conf-linha { display: flex; justify-content: space-between; gap: 10px; }
+.conf-linha span:first-child { overflow-wrap: anywhere; }
+.conf-vale { border-top: 1px solid var(--border-color); padding: 8px 0; }
+.conf-origem { font-size: 0.85rem; color: var(--text-sub); }
+.conf-nota { font-size: 0.85rem; color: var(--text-sub); margin: 6px 0; }
+.conf-aviso { border: 1px solid var(--warning); border-radius: 6px; padding: 8px 10px; margin: 8px 0; font-size: 0.9rem; }
+.conf-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.conf-botoes .btn-small { min-height: 40px; }

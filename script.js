@@ -898,7 +898,7 @@ window.processarFormularioFuncionario = async function() {
             // Salário novo vale deste mês em diante; os meses passados continuam com o antigo.
             const historico = window.SaldoMes.historicoAoEditar(anterior, funcAtualizado, hojeLocalIso());
             if (historico.length) funcAtualizado.historicoSalario = historico;
-            ['juntadoEm', 'juntadoNome', 'juntadoData'].forEach(campo => { if (anterior[campo]) funcAtualizado[campo] = anterior[campo]; });
+            ['juntadoEm', 'juntadoNome', 'juntadoData', 'saldoAbertura'].forEach(campo => { if (anterior[campo]) funcAtualizado[campo] = anterior[campo]; });
 
             try {
                 await salvarRegistro(FIREBASE_AREAS.funcionarios, funcAtualizado.id, funcAtualizado);
@@ -1601,7 +1601,8 @@ window.getSaldoMesAnterior = function(idFunc, dataRefStr) {
     return window.SaldoMes.saldoInicial(
         dataRefStr.slice(0, 7),
         (mes) => resultadoDoMes(idFunc, mes),
-        (mes) => saldoAnteriorContaAntiga(idFunc, `${mes}-01`)
+        (mes) => saldoAnteriorContaAntiga(idFunc, `${mes}-01`),
+        window.db.funcionarios.find(f => f.id == idFunc)?.saldoAbertura
     );
 }
 
@@ -1620,7 +1621,7 @@ function resultadoDoMes(idFunc, mesStr) {
     const refAnterior = window.SaldoMes.ultimoDia(mesStr);
 
     const cadastro = window.db.funcionarios.find(f => f.id == idFunc);
-    if(!cadastro) return { salario: 0, passagem: 0 };
+    if(!cadastro) return { salario: 0, passagem: 0, partes: { salario: { ganho: 0, pago: 0, vales: 0 }, passagem: { ganho: 0, pago: 0, vales: 0 } } };
     const func = window.SaldoMes.vigente(cadastro, refAnterior);
 
     // 1. Calcula Ganhos Separados
@@ -1652,18 +1653,24 @@ function resultadoDoMes(idFunc, mesStr) {
     // 2. Calcula Pagamentos Separados
     let pagoSalario = 0;
     let pagoPassagem = 0;
+    let valesDescontados = 0;
 
     window.db.pagamentos.forEach(p => {
         if (p.idFunc == idFunc && window.SaldoMes.dataNaFolha(p).startsWith(mesStr)) {
             if (p.tipo === 'Passagem') pagoPassagem += p.valor;
-            else if (pagamentoDescontaSaldo(p)) pagoSalario += p.valor;
+            else if (p.tipo === 'Vale') { if (pagamentoDescontaSaldo(p)) valesDescontados += p.valor; }
+            else pagoSalario += p.valor;
         }
     });
 
     // Retorna as duas carteiras separadas!
     return {
-        salario: ganhoSalario - pagoSalario,
-        passagem: ganhoPassagem - pagoPassagem
+        salario: ganhoSalario - pagoSalario - valesDescontados,
+        passagem: ganhoPassagem - pagoPassagem,
+        partes: {
+            salario: { ganho: ganhoSalario, pago: pagoSalario, vales: valesDescontados },
+            passagem: { ganho: ganhoPassagem, pago: pagoPassagem, vales: 0 }
+        }
     };
 }
 
@@ -3019,6 +3026,10 @@ window.atualizarPainelPagamentos = function() {
     const saldoLiquidoPassagem = ganhosPassagemTotal - pagoPassagem;
     const saldoLiquidoSalario = ganhosSalarioTotal - pagoSalario - totalValesDescontados; 
 
+    // Saldo de dezembro a conferir, origem do saldo anterior e vales antigos (conferencia.js).
+    const avisosConferencia = (aba) => (tipoPeriodo === 'MES' && aba !== 'vale' && window.htmlOrigemSaldo ? window.htmlOrigemSaldo(idFunc, dataRefStr, aba) : '')
+        + (aba !== 'passagem' && window.htmlAvisoValesAntigos ? window.htmlAvisoValesAntigos(idFunc) : '');
+
     if(divAviso) {
         divAviso.style.display = 'block';
         let htmlDetalhes = `<div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border-color); font-size:0.85rem;">`;
@@ -3059,6 +3070,7 @@ window.atualizarPainelPagamentos = function() {
                     <span style="font-size:1.4rem;">💰 Líquido Salário: <strong>${fmtMoeda(saldoLiquidoSalario)}</strong></span>
                     ${func.pix ? `<div style="font-size:0.9rem; background:rgba(255,255,255,0.4); padding:4px 8px; border-radius:4px; border:1px solid rgba(0,0,0,0.1);"><strong>🔑 Pix:</strong> ${func.pix} <button class="btn-copy" onclick="window.copiarTexto('${func.pix}')">📋</button></div>` : ``}
                 </div>
+                ${avisosConferencia('salario')}
                 ${htmlDetalhes}
                 <div style="font-size:0.8rem; margin-top:5px; text-align:center; opacity:0.8;">(Passagem e Vales na outra aba)</div>
             `;
@@ -3084,6 +3096,7 @@ window.atualizarPainelPagamentos = function() {
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <span style="font-size:1.4rem;">🎫 Total Pendente p/ Descontar: <strong>${fmtMoeda(totalValesAbertos)}</strong></span>
                 </div>
+                ${avisosConferencia('vale')}
                 ${htmlDetalhes}
                 <div style="font-size:0.8rem; margin-top:5px; text-align:center; opacity:0.8; font-weight:bold; color:var(--orange);">(O vale listado NÃO desconta do salário até você clicar em "Descontar do Salário" lá embaixo)</div>
             `;
@@ -3111,6 +3124,7 @@ window.atualizarPainelPagamentos = function() {
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <span style="font-size:1.4rem;">🚌 Líquido Passagem: <strong>${fmtMoeda(saldoLiquidoPassagem)}</strong></span>
                 </div>
+                ${avisosConferencia('passagem')}
                 ${htmlDetalhes}
             `;
             const inputVal = document.getElementById('valorPagamento');
@@ -3277,6 +3291,7 @@ function avisoMesDoVale(p) {
     const mesAberto = (document.getElementById('dataPagamento')?.value || hojeLocalIso()).slice(0, 7);
     if (window.SaldoMes.valeAtrasado(p, `${mesAberto}-01`)) return '<div class="pag-desc" style="color:var(--danger); font-weight:bold;">⚠️ Vale atrasado: é de um mês anterior e ainda não foi descontado</div>';
     const dia = window.SaldoMes.dataNaFolha(p);
+    if (!dia) return '';
     return dia.slice(0, 7) !== p.data.slice(0, 7) ? `<div class="pag-desc">Descontado na folha de ${dia.slice(5, 7)}/${dia.slice(0, 4)}</div>` : '';
 }
 
@@ -3295,6 +3310,8 @@ window.renderizarCardsPagamento = function(lista) {
                 icone = '⏳ VALE (AGUARDANDO DESCONTO)';
                 botoesExtras = `<button style="background:var(--success); color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; margin-bottom:10px;" onclick="toggleStatusValePagamento(${p.id})">💸 Descontar do Salário Agora</button>`;
                 botoesExtras += botoesParcelamento(p);
+                // Descontar por aqui mudaria um mês que já fechou: vale antigo é resolvido na conferência.
+                if (window.SaldoMes.valeAntigo(p)) botoesExtras = '<button type="button" class="btn-small" style="width:100%; margin-bottom:10px;" onclick="abrirConferencia(\'vales\')">📋 Vale antigo: conferir</button>';
             } else {
                 cardClass = 'pagamento-card'; 
                 cardClass += ' pag-salario'; 

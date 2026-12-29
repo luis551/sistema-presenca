@@ -19,7 +19,7 @@
     "test:parcelas-logica": "node --test tests/vale-parcelas.logic.test.js",
     "test:lucro": "node --test tests/lucro-mes.logic.test.js",
     "test:duas-lojas": "node --test tests/duas-lojas.logic.test.js",
-    "test:saldo-vales": "node --test tests/saldo-vales.test.js"
+    "test:saldo-vales": "node --test tests/saldo-vales.test.js tests/conferencia.test.js"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",

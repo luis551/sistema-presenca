@@ -3,7 +3,7 @@ process.env.TZ = 'America/Sao_Paulo';
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const RAIZ = process.env.RH_RAIZ || path.join(__dirname, '..', '..');
 const ler = (f) => fs.readFileSync(path.join(RAIZ, f), 'utf8');
-const ARQUIVOS = ['moto-payment-rules.js', 'vale-status.js', 'vale-parcelas.js', 'saldo-mes.js', 'duas-lojas.js', 'lucro-mes.js', 'importar-vendas.js', 'script.js'];
+const ARQUIVOS = ['moto-payment-rules.js', 'vale-status.js', 'vale-parcelas.js', 'saldo-mes.js', 'duas-lojas.js', 'lucro-mes.js', 'importar-vendas.js', 'script.js', 'conferencia.js'];
 
 function criarTela({ agora = '2026-12-29T12:00:00-03:00', confirmar = () => true, ...db } = {}) {
   const els = {}, gravados = [], apagados = [], avisos = [], perguntas = [];

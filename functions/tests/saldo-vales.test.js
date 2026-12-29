@@ -1,42 +1,43 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { criarTela, func, pag, comissao } = require('./tela-rh');
+const conferir = async (t) => { t.ctx.hojeLocalIso = () => '2027-01-02'; await t.ctx.decidirSaldoAbertura(1, 'levar'); }; // leva o saldo de dezembro
 const nov = () => pag('2026-11-28', 2000); // novembro quitado
 
-test('janeiro traz a comissão não paga de dezembro', () => {
+test('janeiro traz a comissão não paga de dezembro', async () => {
   const t = criarTela({ funcionarios: [func()], extras: [comissao('2026-12-20', 400)], pagamentos: [nov(), pag('2026-12-28', 2000)] });
-  assert.equal(t.liquido(1, '2027-01-28'), 2400);
+  await conferir(t); assert.equal(t.liquido(1, '2027-01-28'), 2400);
 });
-test('janeiro traz a dívida de dezembro', () => {
+test('janeiro traz a dívida de dezembro', async () => {
   const t = criarTela({ funcionarios: [func()], pagamentos: [nov(), pag('2026-12-10', 300, 'Vale'), pag('2026-12-28', 2000)] });
-  assert.equal(t.liquido(1, '2027-01-28'), 1700);
+  await conferir(t); assert.equal(t.liquido(1, '2027-01-28'), 1700);
 });
-test('janeiro começa com o que a tela de dezembro mostra no fim', () => {
+test('janeiro começa com o que a tela de dezembro mostra no fim', async () => {
   const t = criarTela({ funcionarios: [func()], pagamentos: [pag('2026-11-28', 1500), pag('2026-12-28', 1800)] });
-  assert.equal(t.liquido(1, '2027-01-28'), t.liquido(1, '2026-12-31') + 2000);
+  await conferir(t); assert.equal(t.liquido(1, '2027-01-28'), t.liquido(1, '2026-12-31') + 2000);
 });
-test('dívida já descontada não vira crédito, e crédito já pago não vira dívida', () => {
+test('dívida já descontada não vira crédito, e crédito já pago não vira dívida', async () => {
   for (const [dez, jan] of [[2500, 1500], [1500, 2500]]) {
     const t = criarTela({ funcionarios: [func()], pagamentos: [nov(), pag('2026-12-28', dez), pag('2027-01-28', jan)] });
-    assert.equal(t.liquido(1, '2027-01-28'), 0);
+    await conferir(t); assert.equal(t.liquido(1, '2027-01-28'), 0);
     assert.equal(t.liquido(1, '2027-02-28'), 2000);
     assert.equal(t.liquido(1, '2027-03-28'), 4000);
   }
 });
-test('passagem também passa de dezembro para janeiro', () => {
+test('passagem também passa de dezembro para janeiro', async () => {
   const t = criarTela({ funcionarios: [func({ passagem: 10 })], presencas: { '2026-12-10': [{ id: 1, status: 'Presente' }] }, pagamentos: [nov()] });
-  assert.equal(t.passagem(1, '2027-01-28'), 10);
+  await conferir(t); assert.equal(t.passagem(1, '2027-01-28'), 10);
 });
 test('outubro, novembro e dezembro continuam como estão hoje', () => {
   const t = criarTela({ funcionarios: [func()], pagamentos: [pag('2026-09-28', 2500), pag('2026-10-28', 1500), pag('2026-11-28', 1900)] });
   assert.deepEqual(['2026-10-28', '2026-11-28', '2026-12-28'].map((d) => t.liquido(1, d)), [0, 600, 2100]);
 });
-test('vale pendente antigo aparece nos meses seguintes', () => {
-  const t = criarTela({ funcionarios: [func()], pagamentos: [pag('2026-10-10', 300, 'Vale', { status: 'PENDENTE' }), nov()] });
-  assert.equal(t.pendente(1, '2026-12-29'), 300);
+test('vale pendente de dezembro continua aparecendo em janeiro', () => {
+  const t = criarTela({ funcionarios: [func()], pagamentos: [pag('2026-12-10', 300, 'Vale', { status: 'PENDENTE' }), nov(), pag('2026-12-28', 2000)] });
+  assert.equal(t.pendente(1, '2027-01-29'), 300);
   assert.equal(t.el('gridPagamentos').filhos.length, 1);
   assert.match(t.el('gridPagamentos').filhos[0].innerHTML, /atrasado/i);
-  assert.equal(t.pendente(1, '2026-09-29'), 0, 'não aparece antes de existir');
-  assert.equal(t.liquido(1, '2026-12-29'), 2000, 'pendente ainda não desconta');
+  assert.equal(t.pendente(1, '2026-11-29'), 0, 'não aparece antes de existir');
+  assert.equal(t.liquido(1, '2027-01-29'), 2000, 'pendente ainda não desconta');
 });
 test('vale antigo descontado agora sai do salário do mês aberto na tela, uma vez só', async () => {
   const vale = pag('2026-10-10', 300, 'Vale', { status: 'PENDENTE' });
@@ -49,16 +50,16 @@ test('vale antigo descontado agora sai do salário do mês aberto na tela, uma v
   t.ctx.db.pagamentos.push(pag('2026-12-29', 1700));
   assert.equal(t.liquido(1, '2027-01-28'), 2000);
   await t.ctx.toggleStatusValePagamento(vale.id);
-  assert.equal(t.pendente(1, '2027-01-28'), 300, 'desfazer volta a ficar pendente');
+  assert.equal(t.ctx.valesAntigosPorPessoa()[0].total, 300, 'desfazer volta para a lista de conferir');
 });
 test('vale já descontado antes do conserto fica no mês em que sempre esteve', () => {
   const t = criarTela({ funcionarios: [func()], pagamentos: [pag('2026-11-10', 300, 'Vale'), pag('2026-11-28', 1700)] });
   assert.equal(t.liquido(1, '2026-12-29'), 2000);
 });
-test('sem salário nos meses antes da entrada', () => {
+test('sem salário nos meses antes da entrada', async () => {
   const t = criarTela({ funcionarios: [func({ entrada: '2026-12-15' })] });
   assert.equal(t.liquido(1, '2026-12-29'), 2000);
-  assert.equal(t.liquido(1, '2027-01-28'), 4000);
+  await conferir(t); assert.equal(t.liquido(1, '2027-01-28'), 4000);
 });
 test('aumento vale do mês atual em diante e não mexe no passado', async () => {
   const t = criarTela({ funcionarios: [func()], pagamentos: [nov()] });
